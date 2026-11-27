@@ -1,84 +1,82 @@
 package com.harvey.handcontrol
 
 import android.Manifest
+import android.app.Activity
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Button
-import android.widget.SeekBar
+import android.view.View
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
 
-class MainActivity : AppCompatActivity() {
+object Perms {
+    fun hasCamera(ctx: Context) =
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
-    private lateinit var btnCamera: Button
-    private lateinit var btnAccess: Button
-    private lateinit var btnStart: Button
+    fun accessibilityOn(ctx: Context): Boolean {
+        val me = ComponentName(ctx, HandControlService::class.java)
+        val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            ?: return false
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+    }
+
+    fun ready(ctx: Context) = hasCamera(ctx) && accessibilityOn(ctx)
+}
+
+/** Base for every screen: asks for the highest refresh rate. */
+open class BaseActivity : AppCompatActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Refresh.apply(this as Activity)
+    }
+}
+
+class MainActivity : BaseActivity() {
+
+    private lateinit var btnStart: MaterialButton
     private lateinit var txtStatus: TextView
-
-    private val permLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    private lateinit var cardSetup: View
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!Prefs.get(this).getBoolean(Prefs.ONBOARDED, false)) {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+        }
         setContentView(R.layout.activity_main)
-
-        btnCamera = findViewById(R.id.btnCamera)
-        btnAccess = findViewById(R.id.btnAccess)
         btnStart = findViewById(R.id.btnStart)
         txtStatus = findViewById(R.id.txtStatus)
+        cardSetup = findViewById(R.id.cardSetup)
 
-        btnCamera.setOnClickListener {
-            val perms = mutableListOf(Manifest.permission.CAMERA)
-            if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
-            permLauncher.launch(perms.toTypedArray())
-        }
-        btnAccess.setOnClickListener {
-            Toast.makeText(this, "Find \"Hand Control\" and turn it on", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
         btnStart.setOnClickListener {
             if (CameraService.running) {
                 CameraService.stop(this)
+            } else if (!Perms.ready(this)) {
+                startActivity(Intent(this, OnboardingActivity::class.java))
             } else {
-                when {
-                    !hasCamera() -> Toast.makeText(this, "Allow camera first", Toast.LENGTH_SHORT).show()
-                    !accessibilityOn() -> Toast.makeText(this, "Turn on Accessibility first", Toast.LENGTH_SHORT).show()
-                    else -> {
-                        CameraService.start(this)
-                        Toast.makeText(this, "Started — show your hand to the front camera", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                CameraService.start(this)
+                Toast.makeText(this, "Show your hand to the front camera", Toast.LENGTH_SHORT).show()
             }
             btnStart.postDelayed({ refresh() }, 400)
         }
-
-        val prefs = Prefs.get(this)
-        val lblReach = findViewById<TextView>(R.id.lblReach)
-        val seekReach = findViewById<SeekBar>(R.id.seekReach)
-        val lblSmooth = findViewById<TextView>(R.id.lblSmooth)
-        val seekSmooth = findViewById<SeekBar>(R.id.seekSmooth)
-
-        // Reach: 5..35 %, stored as int
-        seekReach.progress = prefs.getInt(Prefs.REACH, 20) - 5
-        lblReach.text = "Sensitivity (less hand movement): ${seekReach.progress + 5}"
-        seekReach.setOnSeekBarChangeListener(simpleSeek { v ->
-            prefs.edit().putInt(Prefs.REACH, v + 5).apply()
-            lblReach.text = "Sensitivity (less hand movement): ${v + 5}"
-        })
-
-        seekSmooth.progress = prefs.getInt(Prefs.SMOOTH, 5) - 1
-        lblSmooth.text = "Smoothing (less shaky): ${seekSmooth.progress + 1}"
-        seekSmooth.setOnSeekBarChangeListener(simpleSeek { v ->
-            prefs.edit().putInt(Prefs.SMOOTH, v + 1).apply()
-            lblSmooth.text = "Smoothing (less shaky): ${v + 1}"
-        })
+        findViewById<View>(R.id.btnSetup).setOnClickListener {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+        }
+        findViewById<View>(R.id.navGestures).setOnClickListener {
+            startActivity(Intent(this, GesturesActivity::class.java))
+        }
+        findViewById<View>(R.id.navCalibrate).setOnClickListener {
+            if (!Perms.hasCamera(this)) startActivity(Intent(this, OnboardingActivity::class.java))
+            else startActivity(Intent(this, CalibrateActivity::class.java))
+        }
+        findViewById<View>(R.id.navSettings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
     }
 
     override fun onResume() {
@@ -87,31 +85,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        val cam = hasCamera()
-        val acc = accessibilityOn()
-        btnCamera.text = if (cam) "1. Camera allowed ✓" else "1. Allow camera"
-        btnCamera.isEnabled = !cam
-        btnAccess.text = if (acc) "2. Accessibility on ✓" else "2. Turn on Accessibility"
-        btnStart.text = if (CameraService.running) "Stop" else "Start"
+        val ready = Perms.ready(this)
+        cardSetup.visibility = if (ready) View.GONE else View.VISIBLE
+        val on = CameraService.running
+        btnStart.text = if (on) "Stop" else "Start"
+        btnStart.setBackgroundColor(ContextCompat.getColor(this, if (on) R.color.text else R.color.clay))
+        btnStart.setTextColor(ContextCompat.getColor(this, if (on) R.color.bg else R.color.on_clay))
         txtStatus.text = when {
-            CameraService.running -> "Tracking is on"
-            cam && acc -> "Ready"
-            else -> "Finish steps 1 and 2"
+            on -> "Tracking — your hand is in control"
+            ready -> "Ready when you are"
+            else -> "A couple of permissions to go"
         }
-    }
-
-    private fun hasCamera() =
-        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-
-    private fun accessibilityOn(): Boolean {
-        val me = ComponentName(this, HandControlService::class.java)
-        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
-    }
-
-    private fun simpleSeek(onChange: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { if (fromUser) onChange(progress) }
-        override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-        override fun onStopTrackingTouch(seekBar: SeekBar?) {}
     }
 }

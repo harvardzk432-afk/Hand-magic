@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg" android:fitsSystemWindows="true">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+
+        <TextView android:id="@+id/btnBack" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:padding="4dp" android:text="←  Back" android:textColor="@color/muted" android:textSize="15sp" />
+        <TextView style="@style/Hand.Display" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:text="Settings" />
+
+        <TextView style="@style/Hand.Eyebrow" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" android:text="Movement" />
+        <com.google.android.material.card.MaterialCardView android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="18dp">
+                <TextView android:id="@+id/lblReach" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="@color/text" android:textSize="15sp" />
+                <com.google.android.material.slider.Slider android:id="@+id/sliderReach"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:valueFrom="5" android:valueTo="35" android:stepSize="1" />
+                <TextView android:id="@+id/lblSmooth" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:textColor="@color/text" android:textSize="15sp" />
+                <com.google.android.material.slider.Slider android:id="@+id/sliderSmooth"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:valueFrom="1" android:valueTo="10" android:stepSize="1" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView android:id="@+id/txtCalib" android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:textColor="@color/muted" android:textSize="14sp" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/btnResetCalib"
+                        style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="Reset" android:textColor="@color/clay" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView style="@style/Hand.Eyebrow" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" android:text="Cursor" />
+        <com.google.android.material.card.MaterialCardView android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="18dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="Size" android:textColor="@color/text" android:textSize="15sp" />
+                <com.google.android.material.chip.ChipGroup android:id="@+id/chipsSize"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    app:selectionRequired="true" app:singleSelection="true">
+                    <com.google.android.material.chip.Chip android:id="@+id/sizeS" style="@style/Hand.Chip"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Small" />
+                    <com.google.android.material.chip.Chip android:id="@+id/sizeM" style="@style/Hand.Chip"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Medium" />
+                    <com.google.android.material.chip.Chip android:id="@+id/sizeL" style="@style/Hand.Chip"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Large" />
+                </com.google.android.material.chip.ChipGroup>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:text="Color" android:textColor="@color/text" android:textSize="15sp" />
+                <com.google.android.material.chip.ChipGroup android:id="@+id/chipsColor"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    app:selectionRequired="true" app:singleSelection="true">
+                    <com.google.android.material.chip.Chip android:id="@+id/colClay" style="@style/Hand.Chip"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Clay" />
+                    <com.google.android.material.chip.Chip android:id="@+id/colIvory" style="@style/Hand.Chip"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Ivory" />
+                    <com.google.android.material.chip.Chip android:id="@+id/colSky" style="@style/Hand.Chip"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sky" />
+                    <com.google.android.material.chip.Chip android:id="@+id/colMint" style="@style/Hand.Chip"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Mint" />
+                </com.google.android.material.chip.ChipGroup>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView style="@style/Hand.Eyebrow" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" android:text="Hands" />
+        <com.google.android.material.card.MaterialCardView android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="18dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="Cursor hand" android:textColor="@color/text" android:textSize="15sp" />
+                <com.google.android.material.chip.ChipGroup android:id="@+id/chipsHand"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    app:selectionRequired="true" app:singleSelection="true">
+                    <com.google.android.material.chip.Chip android:id="@+id/handAuto" style="@style/Hand.Chip"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Auto" />
+                    <com.google.android.material.chip.Chip android:id="@+id/handRight" style="@style/Hand.Chip"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Right" />
+                    <com.google.android.material.chip.Chip android:id="@+id/handLeft" style="@style/Hand.Chip"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Left" />
+                </com.google.android.material.chip.ChipGroup>
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swZoom"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:text="Two-hand pinch zoom" android:textColor="@color/text" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView style="@style/Hand.Eyebrow" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" android:text="Feedback &amp; battery" />
+        <com.google.android.material.card.MaterialCardView android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="18dp">
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swHaptics"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Vibrate on tap and actions" android:textColor="@color/text" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swLabels"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Show action labels" android:textColor="@color/text" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swBattery"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Battery saver (slow down when no hand is seen)" android:textColor="@color/text" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView style="@style/Hand.Body" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp" android:gravity="center" android:textSize="13sp"
+            android:text="Hand Control keeps your screen at its highest refresh rate. Some phones still limit it to 60 Hz while any camera is on." />
+    </LinearLayout>
+</ScrollView>

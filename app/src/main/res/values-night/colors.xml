@@ -1,0 +1,12 @@
+<resources>
+    <color name="bg">#1F1E1D</color>
+    <color name="surface">#2A2927</color>
+    <color name="surface_alt">#33312E</color>
+    <color name="border">#3B3935</color>
+    <color name="text">#F2F0E9</color>
+    <color name="muted">#A9A59B</color>
+    <color name="clay">#D97757</color>
+    <color name="clay_dark">#E08A6C</color>
+    <color name="clay_soft">#3E2B23</color>
+    <color name="on_clay">#FFFFFF</color>
+</resources>

@@ -4,36 +4,41 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
 
-/** 21 hand landmarks (x,y pairs, normalized 0..1, already mirrored) + image aspect (w/h). */
-class HandFrame(val pts: FloatArray, val aspect: Float)
-
-enum class CursorMode { POINT, PINCH, DRAG, SCROLL_ARMED, PAUSED }
+enum class CursorMode { POINT, PINCH, DRAG, SCROLL_ARMED, HOLDING, ZOOM, PAUSED }
 
 /**
  * Turns hand landmarks into cursor movement + actions.
  *  - index finger tip moves the cursor
- *  - pinch thumb+index: quick = tap, hold = press/drag
- *  - fist then flick index up = scroll next, fist then pop thumb = scroll back
- *  - peace sign hold = back, open palm hold = pause/resume
+ *  - pinch thumb+index: quick = tap (twice = double tap), hold = press/drag
+ *  - fist then flick index up = next, fist then flick index+middle = back, fist moved sideways = swipe
+ *  - both hands pinching and moving apart/together = zoom
+ *  - held pose templates (🖕 👍 ✌️ 🤘 …) = whatever action you bound
+ *  - open palm held = pause/resume
  */
 class GestureEngine(private val out: Output) {
 
     interface Output {
-        fun showCursor(x: Float, y: Float, mode: CursorMode)
+        fun showCursor(x: Float, y: Float, mode: CursorMode, progress: Float)
         fun hideCursor()
         fun tap(x: Float, y: Float)
         fun touchDown(x: Float, y: Float)
         fun touchMove(x: Float, y: Float)
         fun touchUp(x: Float, y: Float)
-        fun scrollNext()
-        fun scrollPrev()
-        fun back()
+        fun swipe(dir: String)
+        fun zoom(cx: Float, cy: Float, scale: Float)
+        fun runAction(poseId: String)
         fun label(text: String)
     }
 
     // Settings
-    var reach = 0.20f            // fraction of camera frame ignored on each side (bigger = less hand movement needed)
-    var smoothing = 5            // 1..10
+    var reach = 0.20f
+    var smoothing = 5
+    var calib: FloatArray? = null
+    var handPref = "auto"
+    var zoomEnabled = true
+
+    var paused = false
+        private set
 
     private val fx = OneEuro(1.5f, 0.006f)
     private val fy = OneEuro(1.5f, 0.006f)
@@ -44,7 +49,8 @@ class GestureEngine(private val out: Output) {
     private var lastSeen = 0L
     private var hidden = true
     private var freezeUntil = 0L
-    private var paused = false
+    private var lastRawX = 0.5f
+    private var lastRawY = 0.5f
 
     // pinch
     private var pinching = false
@@ -54,25 +60,48 @@ class GestureEngine(private val out: Output) {
     private var anchorY = 0f
     private var offX = 0f
     private var offY = 0f
+    private var lastTapAt = 0L
+    private var lastTapX = 0f
+    private var lastTapY = 0f
 
-    // scroll
+    // zoom
+    private var zooming = false
+    private var zoomStart = 1f
+    private var zoomCur = 1f
+
+    // fist scroll / swipe
     private var fistStart = -1L
     private var fistLast = 0L
     private var armed = false
-    private var thumbBase = 0f
+    private var armX = 0f
+    private var flickAt = -1L
     private var cooldownUntil = 0L
 
-    // hold gestures
+    // templates
+    private var poseId: String? = null
+    private var poseStart = 0L
+    private var poseFired = false
+    private var templatesBlocked = false
+
+    // palm pause
     private var palmStart = -1L
     private var palmFired = false
-    private var peaceStart = -1L
-    private var peaceFired = false
+
+    fun togglePause() {
+        paused = !paused
+        out.label(if (paused) "⏸  Paused — hold open palm to resume" else "▶  Resumed")
+    }
 
     fun process(frame: HandFrame?, now: Long, w: Int, h: Int) {
-        if (frame == null) {
+        if (frame == null || frame.hands.isEmpty()) {
             handleLost(now)
             return
         }
+        val hands = frame.hands
+        val primary = pickPrimary(hands)
+        val secondary = hands.firstOrNull { it !== primary }
+        val f = HandFeatures(primary.pts, frame.aspect)
+
         if (now - lastSeen > 300) {
             fx.reset(); fy.reset(); history.clear()
         }
@@ -80,44 +109,50 @@ class GestureEngine(private val out: Output) {
         val minCut = 3.3f - smoothing.coerceIn(1, 10) * 0.3f
         fx.minCutoff = minCut; fy.minCutoff = minCut
 
-        val p = frame.pts
-        val a = frame.aspect
-        fun d(i: Int, j: Int): Float =
-            hypot((p[i * 2] - p[j * 2]) * a, p[i * 2 + 1] - p[j * 2 + 1])
-
-        val hs = d(0, 9).coerceAtLeast(1e-4f)
-        val indexRatio = d(8, 0) / d(5, 0).coerceAtLeast(1e-4f)
-        val indexExt = indexRatio > 1.55f
-        val indexCurled = indexRatio < 1.12f
-        fun curled(tip: Int, pip: Int) = d(tip, 0) < d(pip, 0) * 1.05f
-        fun ext(tip: Int, pip: Int) = d(tip, 0) > d(pip, 0) * 1.2f
-        val midC = curled(12, 10); val ringC = curled(16, 14); val pinkC = curled(20, 18)
-        val midE = ext(12, 10); val ringE = ext(16, 14); val pinkE = ext(20, 18)
-        val pinchR = d(4, 8) / hs
-        val thumbOut = d(4, 9) / hs
-
-        val isFist = indexCurled && midC && ringC && pinkC
-        val isPeace = indexExt && midE && ringC && pinkC && pinchR > 0.5f
-        val isPalm = indexExt && midE && ringE && pinkE && thumbOut > 0.85f && pinchR > 0.6f
-
-        // Cursor target from index fingertip (landmark 8)
-        val r = reach.coerceIn(0.02f, 0.4f)
-        val nx = ((p[16] - r) / (1f - 2f * r)).coerceIn(0f, 1f)
-        val ny = ((p[17] - r) / (1f - 2f * r)).coerceIn(0f, 1f)
+        lastRawX = f.x(8); lastRawY = f.y(8)
+        val nx = mapX(f.x(8))
+        val ny = mapY(f.y(8))
         val tx = fx.filter(nx * w, now)
         val ty = fy.filter(ny * h, now)
         history.addLast(floatArrayOf(now.toFloat(), tx, ty))
         while (history.size > 2 && now - history.first()[0] > 500) history.removeFirst()
 
-        // --- Open palm hold: pause / resume (always active) ---
-        if (isPalm && !pinching) {
-            if (palmStart < 0) palmStart = now
-            if (!palmFired && now - palmStart > 1500) {
-                palmFired = true
-                paused = !paused
-                out.label(if (paused) "Paused" else "Resumed")
+        // --- Two-hand zoom ---
+        if (zooming) {
+            val g = secondary?.let { HandFeatures(it.pts, frame.aspect) }
+            if (g == null || f.pinch > 0.45f || g.pinch > 0.45f) {
+                zooming = false
+                out.zoom(w / 2f, h / 2f, zoomCur / zoomStart)
+                freezeUntil = now + 300
+                show(CursorMode.POINT)
+                return
             }
-            show(if (paused) CursorMode.PAUSED else CursorMode.POINT)
+            zoomCur = pinchGap(f, g, frame.aspect)
+            show(CursorMode.ZOOM)
+            return
+        }
+        if (zoomEnabled && secondary != null && !dragging && !paused) {
+            val g = HandFeatures(secondary.pts, frame.aspect)
+            if (f.pinch < 0.32f && g.pinch < 0.32f) {
+                zooming = true
+                pinching = false
+                zoomStart = pinchGap(f, g, frame.aspect).coerceAtLeast(1e-3f)
+                zoomCur = zoomStart
+                out.label("🔍  Zoom — move hands apart or together")
+                show(CursorMode.ZOOM)
+                return
+            }
+        }
+
+        // --- Open palm hold: pause / resume (always active) ---
+        if (f.isPalm && !pinching) {
+            if (palmStart < 0) palmStart = now
+            val prog = ((now - palmStart) / 1500f).coerceIn(0f, 1f)
+            if (!palmFired && prog >= 1f) {
+                palmFired = true
+                togglePause()
+            }
+            show(if (paused) CursorMode.PAUSED else CursorMode.HOLDING, if (palmFired) 0f else prog)
             return
         } else {
             palmStart = -1L; palmFired = false
@@ -129,12 +164,12 @@ class GestureEngine(private val out: Output) {
             return
         }
 
-        // --- Pinch: tap / hold / drag ---
-        if (!pinching && pinchR < 0.30f && indexRatio > 1.2f && !armed) {
+        // --- Pinch: tap / double tap / hold / drag ---
+        if (!pinching && f.pinch < 0.30f && f.indexRatio > 1.2f && !armed) {
             pinching = true
             dragging = false
             pinchStart = now
-            // use where the cursor was ~120 ms ago, before the finger dipped into the pinch
+            // where the cursor was ~120 ms ago, before the fingertip dipped into the pinch
             val past = history.lastOrNull { now - it[0] >= 120 } ?: history.first()
             anchorX = past[1]; anchorY = past[2]
             offX = anchorX - tx; offY = anchorY - ty
@@ -142,9 +177,20 @@ class GestureEngine(private val out: Output) {
         if (pinching) {
             val cx = (tx + offX).coerceIn(0f, w - 1f)
             val cy = (ty + offY).coerceIn(0f, h - 1f)
-            if (pinchR > 0.45f) {
+            if (f.pinch > 0.45f) {
                 pinching = false
-                if (dragging) out.touchUp(cx, cy) else out.tap(anchorX, anchorY)
+                if (dragging) {
+                    out.touchUp(cx, cy)
+                } else {
+                    var px = anchorX
+                    var py = anchorY
+                    // second quick pinch lands on the same spot = proper double tap
+                    if (now - lastTapAt < 450 && hypot(px - lastTapX, py - lastTapY) < 90f) {
+                        px = lastTapX; py = lastTapY
+                    }
+                    out.tap(px, py)
+                    lastTapAt = now; lastTapX = px; lastTapY = py
+                }
                 dragging = false
                 freezeUntil = now + 150
                 show(CursorMode.POINT)
@@ -161,21 +207,20 @@ class GestureEngine(private val out: Output) {
             return
         }
 
-        // --- Fist scroll ---
-        if (isFist) {
+        // --- Fist: arm scrolling, move sideways to swipe ---
+        if (f.isFist) {
             fistLast = now
             if (fistStart < 0) fistStart = now
             if (!armed && now - fistStart > 100) {
                 armed = true
-                thumbBase = thumbOut
+                armX = f.x(9)
+                flickAt = -1L
             }
-            if (armed) {
-                thumbBase = minOf(thumbBase, thumbOut)
-                if (now > cooldownUntil && thumbOut > thumbBase + 0.35f && thumbOut > 0.75f) {
-                    out.scrollPrev()
-                    cooldownUntil = now + 600
-                    thumbBase = thumbOut
-                    armed = false
+            if (armed && now > cooldownUntil) {
+                val dx = (f.x(9) - armX) * frame.aspect / f.handSize
+                if (abs(dx) > 0.9f) {
+                    out.swipe(if (dx < 0) "left" else "right")
+                    afterScroll(now)
                     fistStart = now
                 }
             }
@@ -186,13 +231,19 @@ class GestureEngine(private val out: Output) {
         }
         if (armed) {
             if (now - fistLast < 700) {
-                if (indexExt && now > cooldownUntil) {
-                    out.scrollNext()
-                    cooldownUntil = now + 600
-                    armed = false
-                    freezeUntil = now + 350
-                    show(CursorMode.POINT)
-                    return
+                if (f.states[1] == 1 && now > cooldownUntil) {
+                    if (flickAt < 0) flickAt = now
+                    if (f.states[2] == 1) {
+                        out.swipe("down")          // index + middle flick = previous
+                        afterScroll(now)
+                        show(CursorMode.POINT)
+                        return
+                    } else if (now - flickAt > 120) {
+                        out.swipe("up")            // index flick = next
+                        afterScroll(now)
+                        show(CursorMode.POINT)
+                        return
+                    }
                 }
                 show(CursorMode.SCROLL_ARMED)
                 return
@@ -200,18 +251,25 @@ class GestureEngine(private val out: Output) {
             armed = false
         }
 
-        // --- Peace sign hold: Back ---
-        if (isPeace) {
-            if (peaceStart < 0) peaceStart = now
-            if (!peaceFired && now - peaceStart > 900) {
-                peaceFired = true
-                out.back()
-                out.label("Back")
-            }
-            show(CursorMode.POINT)
-            return
+        // --- Held pose templates ---
+        val tpl = Poses.detect(f)
+        if (tpl == null) {
+            poseId = null
+            templatesBlocked = false
         } else {
-            peaceStart = -1L; peaceFired = false
+            if (tpl.id != poseId) {
+                poseId = tpl.id; poseStart = now; poseFired = false
+            }
+            val cursorPose = tpl.pattern.substring(1) == "1000"
+            val prog = ((now - poseStart).toFloat() / tpl.holdMs).coerceIn(0f, 1f)
+            if (!templatesBlocked && !poseFired && prog >= 1f) {
+                poseFired = true
+                out.runAction(tpl.id)
+            }
+            if (!cursorPose) {
+                show(CursorMode.HOLDING, if (poseFired || templatesBlocked) 0f else prog)
+                return
+            }
         }
 
         // --- Normal cursor ---
@@ -221,9 +279,47 @@ class GestureEngine(private val out: Output) {
         show(CursorMode.POINT)
     }
 
-    private fun show(mode: CursorMode) {
+    private fun afterScroll(now: Long) {
+        cooldownUntil = now + 600
+        armed = false
+        flickAt = -1L
+        freezeUntil = now + 350
+        templatesBlocked = true
+    }
+
+    private fun pickPrimary(hands: List<Hand>): Hand {
+        if (hands.size == 1) return hands[0]
+        val pref = when (handPref) {
+            "right" -> hands.firstOrNull { it.isRight }
+            "left" -> hands.firstOrNull { !it.isRight }
+            else -> null
+        }
+        return pref ?: hands.minByOrNull { hypot(it.pts[16] - lastRawX, it.pts[17] - lastRawY) } ?: hands[0]
+    }
+
+    private fun pinchGap(a: HandFeatures, b: HandFeatures, aspect: Float): Float {
+        val ax = (a.x(4) + a.x(8)) / 2f; val ay = (a.y(4) + a.y(8)) / 2f
+        val bx = (b.x(4) + b.x(8)) / 2f; val by = (b.y(4) + b.y(8)) / 2f
+        return hypot((ax - bx) * aspect, ay - by)
+    }
+
+    private fun mapX(x: Float): Float {
+        val c = calib
+        if (c != null && c[1] - c[0] > 0.1f) return ((x - c[0]) / (c[1] - c[0])).coerceIn(0f, 1f)
+        val r = reach.coerceIn(0.02f, 0.4f)
+        return ((x - r) / (1f - 2f * r)).coerceIn(0f, 1f)
+    }
+
+    private fun mapY(y: Float): Float {
+        val c = calib
+        if (c != null && c[3] - c[2] > 0.1f) return ((y - c[2]) / (c[3] - c[2])).coerceIn(0f, 1f)
+        val r = reach.coerceIn(0.02f, 0.4f)
+        return ((y - r) / (1f - 2f * r)).coerceIn(0f, 1f)
+    }
+
+    private fun show(mode: CursorMode, progress: Float = 0f) {
         hidden = false
-        out.showCursor(cursorX, cursorY, mode)
+        out.showCursor(cursorX, cursorY, mode, progress)
     }
 
     private fun handleLost(now: Long) {
@@ -231,7 +327,8 @@ class GestureEngine(private val out: Output) {
             if (dragging) out.touchUp(cursorX, cursorY)
             pinching = false; dragging = false
         }
-        armed = false; fistStart = -1L; palmStart = -1L; peaceStart = -1L
+        zooming = false
+        armed = false; fistStart = -1L; palmStart = -1L; poseId = null
         if (!hidden && now - lastSeen > 400) {
             hidden = true
             out.hideCursor()
@@ -240,7 +337,7 @@ class GestureEngine(private val out: Output) {
 
     fun stop() {
         if (pinching && dragging) out.touchUp(cursorX, cursorY)
-        pinching = false; dragging = false; armed = false
+        pinching = false; dragging = false; armed = false; zooming = false
         hidden = true
         out.hideCursor()
     }

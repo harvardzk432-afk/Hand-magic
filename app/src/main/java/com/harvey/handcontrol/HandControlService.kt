@@ -2,7 +2,9 @@ package com.harvey.handcontrol
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.animation.ValueAnimator
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Canvas
@@ -11,34 +13,40 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.DisplayMetrics
+import android.view.Display
+import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.TextView
+import kotlin.math.abs
 import kotlin.math.hypot
-
-/** Simple hand-off between the camera service and the accessibility service (both on main thread). */
-object HandBridge {
-    var onFrame: ((HandFrame?) -> Unit)? = null
-    var onStopped: (() -> Unit)? = null
-}
-
-object Prefs {
-    const val NAME = "settings"
-    const val REACH = "reach"       // 5..35 (%)
-    const val SMOOTH = "smoothing"  // 1..10
-    fun get(ctx: Context): SharedPreferences = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-}
 
 class HandControlService : AccessibilityService(), GestureEngine.Output {
 
     private var wm: WindowManager? = null
     private var cursorView: CursorView? = null
+    private var cursorLp: WindowManager.LayoutParams? = null
+    private var labelView: TextView? = null
     private val engine = GestureEngine(this)
     private var screenW = 1080
     private var screenH = 2400
+    private var cursorSizePx = 0
+    private var showLabels = true
+    private var currentPkg: String? = null
+    private var torchOn = false
+    private var lastPosX = -1
+    private var lastPosY = -1
 
     // continued-stroke state for press/drag
     private var stroke: GestureDescription.StrokeDescription? = null
@@ -52,19 +60,31 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
     private var jitter = 1f
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> loadSettings() }
+    private val hideLabel = Runnable { labelView?.visibility = View.GONE }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         updateScreenSize()
-        addOverlay()
+        addOverlays()
         loadSettings()
         Prefs.get(this).registerOnSharedPreferenceChangeListener(prefListener)
         HandBridge.onFrame = { frame -> engine.process(frame, SystemClock.uptimeMillis(), screenW, screenH) }
         HandBridge.onStopped = { engine.stop() }
+        runCatching {
+            (getSystemService(CAMERA_SERVICE) as CameraManager).registerTorchCallback(object : CameraManager.TorchCallback() {
+                override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { torchOn = enabled }
+            }, null)
+        }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName || pkg == "com.android.systemui") return
+        currentPkg = pkg
+    }
+
     override fun onInterrupt() {}
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -77,7 +97,9 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         HandBridge.onStopped = null
         Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefListener)
         cursorView?.let { runCatching { wm?.removeView(it) } }
+        labelView?.let { runCatching { wm?.removeView(it) } }
         cursorView = null
+        labelView = null
         super.onDestroy()
     }
 
@@ -85,7 +107,24 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         val p = Prefs.get(this)
         engine.reach = p.getInt(Prefs.REACH, 20) / 100f
         engine.smoothing = p.getInt(Prefs.SMOOTH, 5)
+        engine.calib = Prefs.calibration(this)
+        engine.handPref = p.getString(Prefs.HAND, "auto") ?: "auto"
+        engine.zoomEnabled = p.getBoolean(Prefs.ZOOM, true)
+        showLabels = p.getBoolean(Prefs.LABELS, true)
+        cursorView?.color = Prefs.cursorColor(this)
+        val newSize = (76 * resources.displayMetrics.density * Prefs.cursorScale(this)).toInt()
+        if (newSize != cursorSizePx) {
+            cursorSizePx = newSize
+            cursorView?.scale = Prefs.cursorScale(this)
+            cursorLp?.let { lp ->
+                lp.width = newSize; lp.height = newSize
+                runCatching { wm?.updateViewLayout(cursorView, lp) }
+            }
+        }
     }
+
+    private fun display(): Display? =
+        (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)
 
     private fun updateScreenSize() {
         val w = wm ?: return
@@ -100,11 +139,9 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         }
     }
 
-    private fun addOverlay() {
-        val view = CursorView(this)
+    private fun overlayParams(width: Int, height: Int): WindowManager.LayoutParams {
         val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
+            width, height,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -115,34 +152,184 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         if (Build.VERSION.SDK_INT >= 28) {
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
+        // Ask for the highest refresh rate (120 Hz) instead of letting the phone fall back to 60 Hz
+        Refresh.apply(lp, display())
+        return lp
+    }
+
+    /** A small window that follows the finger (not a full-screen layer), so the phone keeps its refresh rate. */
+    private fun addOverlays() {
+        cursorSizePx = (76 * resources.displayMetrics.density * Prefs.cursorScale(this)).toInt()
+        val view = CursorView(this)
+        view.color = Prefs.cursorColor(this)
+        view.scale = Prefs.cursorScale(this)
+        view.visibility = View.GONE
+        val lp = overlayParams(cursorSizePx, cursorSizePx)
+        lp.gravity = Gravity.TOP or Gravity.START
         wm?.addView(view, lp)
         cursorView = view
+        cursorLp = lp
+
+        val d = resources.displayMetrics.density
+        val label = TextView(this).apply {
+            setTextColor(0xFFF5F0E8.toInt())
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding((18 * d).toInt(), (10 * d).toInt(), (18 * d).toInt(), (10 * d).toInt())
+            background = GradientDrawable().apply {
+                setColor(0xEE2B2A27.toInt())
+                cornerRadius = 24 * d
+                setStroke((1 * d).toInt(), 0x55D97757)
+            }
+            visibility = View.GONE
+        }
+        val llp = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
+        llp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        llp.y = (56 * d).toInt()
+        wm?.addView(label, llp)
+        labelView = label
     }
 
     // ---------- GestureEngine.Output ----------
 
-    override fun showCursor(x: Float, y: Float, mode: CursorMode) { cursorView?.update(x, y, mode) }
-    override fun hideCursor() { cursorView?.hideCursor() }
-    override fun label(text: String) { cursorView?.showLabel(text) }
+    override fun showCursor(x: Float, y: Float, mode: CursorMode, progress: Float) {
+        val v = cursorView ?: return
+        val lp = cursorLp ?: return
+        if (v.visibility != View.VISIBLE) v.visibility = View.VISIBLE
+        v.set(mode, progress)
+        val nx = (x - cursorSizePx / 2f).toInt()
+        val ny = (y - cursorSizePx / 2f).toInt()
+        if (nx != lastPosX || ny != lastPosY) {
+            lastPosX = nx; lastPosY = ny
+            lp.x = nx; lp.y = ny
+            runCatching { wm?.updateViewLayout(v, lp) }
+        }
+    }
+
+    override fun hideCursor() {
+        cursorView?.visibility = View.GONE
+    }
+
+    override fun label(text: String) {
+        if (!showLabels) return
+        val l = labelView ?: return
+        l.text = text
+        l.visibility = View.VISIBLE
+        l.removeCallbacks(hideLabel)
+        l.postDelayed(hideLabel, 1300)
+    }
 
     override fun tap(x: Float, y: Float) {
         if (stroke != null) return
         val path = Path().apply { moveTo(x, y) }
         send(GestureDescription.StrokeDescription(path, 0, 60), null)
+        cursorView?.pulse()
+        Haptics.tick(this)
     }
 
-    override fun scrollNext() = swipe(screenH * 0.72f, screenH * 0.28f, "Next")
-    override fun scrollPrev() = swipe(screenH * 0.28f, screenH * 0.72f, "Previous")
-
-    private fun swipe(fromY: Float, toY: Float, text: String) {
+    override fun swipe(dir: String) {
         if (stroke != null) return
-        val x = screenW / 2f
-        val path = Path().apply { moveTo(x, fromY); lineTo(x, toY) }
+        val cx = screenW / 2f
+        val cy = screenH / 2f
+        val path = Path()
+        when (dir) {
+            "up" -> { path.moveTo(cx, screenH * 0.72f); path.lineTo(cx, screenH * 0.28f) }
+            "down" -> { path.moveTo(cx, screenH * 0.28f); path.lineTo(cx, screenH * 0.72f) }
+            "left" -> { path.moveTo(screenW * 0.85f, cy); path.lineTo(screenW * 0.15f, cy) }
+            else -> { path.moveTo(screenW * 0.15f, cy); path.lineTo(screenW * 0.85f, cy) }
+        }
         send(GestureDescription.StrokeDescription(path, 0, 220), null)
-        label(text)
+        Haptics.tick(this)
+        label(
+            when (dir) {
+                "up" -> "↑  Next"
+                "down" -> "↓  Previous"
+                "left" -> "←  Swipe left"
+                else -> "→  Swipe right"
+            }
+        )
     }
 
-    override fun back() { performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }
+    override fun zoom(cx: Float, cy: Float, scale: Float) {
+        if (stroke != null || abs(scale - 1f) < 0.12f) return
+        val s0 = screenW * 0.25f
+        val s1 = (s0 * scale).coerceIn(40f, screenW * 0.9f)
+        val p1 = Path().apply { moveTo(cx - s0 / 2, cy); lineTo(cx - s1 / 2, cy) }
+        val p2 = Path().apply { moveTo(cx + s0 / 2, cy); lineTo(cx + s1 / 2, cy) }
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(p1, 0, 300))
+            .addStroke(GestureDescription.StrokeDescription(p2, 0, 300))
+            .build()
+        dispatchGesture(g, null, null)
+        Haptics.tick(this)
+        label(if (scale > 1f) "🔍  Zoom in" else "🔍  Zoom out")
+    }
+
+    override fun runAction(poseId: String) {
+        val action = Bindings.resolve(this, currentPkg, poseId)
+        if (action == "none") return
+        val emoji = Poses.byId(poseId)?.emoji ?: ""
+        Haptics.tick(this)
+        when {
+            action.startsWith("open_app:") -> openApp(action.removePrefix("open_app:"))
+            action == "back" -> performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            action == "home" -> performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            action == "recents" -> performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
+            action == "notifications" -> performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+            action == "quick_settings" -> performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
+            action == "screenshot" -> if (Build.VERSION.SDK_INT >= 28) performGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
+            action == "lock" -> if (Build.VERSION.SDK_INT >= 28) performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+            action == "volume_up" -> volume(AudioManager.ADJUST_RAISE)
+            action == "volume_down" -> volume(AudioManager.ADJUST_LOWER)
+            action == "play_pause" -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            action == "next_track" -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            action == "prev_track" -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            action == "flashlight" -> toggleTorch()
+            action == "scroll_next" -> { swipe("up"); return }
+            action == "scroll_prev" -> { swipe("down"); return }
+            action == "swipe_left" -> { swipe("left"); return }
+            action == "swipe_right" -> { swipe("right"); return }
+            action == "pause_tracking" -> { engine.togglePause(); return }
+        }
+        label("$emoji  ${Actions.label(this, action)}")
+    }
+
+    private fun openApp(pkg: String) {
+        val pm = packageManager
+        var intent = pm.getLaunchIntentForPackage(pkg)
+        if (intent == null && pkg == Poses.TIKTOK) intent = pm.getLaunchIntentForPackage(Poses.TIKTOK_ALT)
+        if (intent == null) {
+            label("App not installed")
+            return
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        runCatching { startActivity(intent) }
+    }
+
+    private fun volume(dir: Int) {
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+    }
+
+    private fun mediaKey(code: Int) {
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+
+    private fun toggleTorch() {
+        try {
+            val cm = getSystemService(CAMERA_SERVICE) as CameraManager
+            val id = cm.cameraIdList.firstOrNull {
+                val c = cm.getCameraCharacteristics(it)
+                c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
+                    c.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+            } ?: return
+            cm.setTorchMode(id, !torchOn)
+        } catch (_: Exception) {
+            label("Flashlight unavailable")
+        }
+    }
 
     override fun touchDown(x: Float, y: Float) {
         val path = Path().apply { moveTo(x, y) }
@@ -153,6 +340,7 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         inFlight = true
         lastSend = SystemClock.uptimeMillis()
         send(s, strokeCallback)
+        Haptics.tick(this)
     }
 
     override fun touchMove(x: Float, y: Float) {
@@ -175,7 +363,7 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         var tx = if (pendingX.isNaN()) lastX else pendingX
         var ty = if (pendingX.isNaN()) lastY else pendingY
         if (!pendingUp && hypot(tx - lastX, ty - lastY) < 1.5f) {
-            // finger is still: send a tiny keep-alive wiggle now and then so the press stays held
+            // finger is still: tiny keep-alive wiggle now and then so the press stays held
             if (now - lastSend < 200) {
                 cursorView?.postDelayed({ if (!inFlight && stroke != null) flush() }, 60)
                 return
@@ -211,6 +399,7 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
             inFlight = false
             if (stroke != null) flush()
         }
+
         override fun onCancelled(gestureDescription: GestureDescription?) {
             inFlight = false
             stroke = null
@@ -229,83 +418,89 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
     }
 }
 
-/** Full-screen, non-touchable overlay that draws the cursor and short labels. */
+/** The cursor itself: a warm clay ring with a soft glow, progress ring for held poses and a pulse on tap. */
 class CursorView(ctx: Context) : View(ctx) {
-    private var cx = -100f
-    private var cy = -100f
+    var color: Int = 0xFFD97757.toInt()
+        set(v) { field = v; invalidate() }
+    var scale = 1f
+        set(v) { field = v; invalidate() }
     private var mode = CursorMode.POINT
-    private var visibleCursor = false
-    private var label: String? = null
-    private var labelUntil = 0L
+    private var progress = 0f
+    private var pulse = 0f
     private val dp = resources.displayMetrics.density
-    private val loc = IntArray(2)
 
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3 * dp }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 6 * dp; color = Color.argb(90, 0, 0, 0)
-    }
-    private val labelBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 20, 22, 28) }
-    private val labelText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textSize = 16 * dp; textAlign = Paint.Align.CENTER; isFakeBoldText = true
-    }
+    private val arc = RectF()
 
-    fun update(x: Float, y: Float, m: CursorMode) {
-        cx = x; cy = y; mode = m; visibleCursor = true
+    fun set(m: CursorMode, p: Float) {
+        if (m == mode && abs(p - progress) < 0.01f) return
+        mode = m; progress = p
         invalidate()
     }
 
-    fun hideCursor() { visibleCursor = false; invalidate() }
-
-    fun showLabel(t: String) {
-        label = t
-        labelUntil = SystemClock.uptimeMillis() + 1100
-        invalidate()
-        postDelayed({ invalidate() }, 1200)
+    fun pulse() {
+        ValueAnimator.ofFloat(1f, 0f).apply {
+            duration = 380
+            addUpdateListener { pulse = it.animatedValue as Float; invalidate() }
+            start()
+        }
     }
+
+    private fun alpha(c: Int, a: Int) = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        getLocationOnScreen(loc)
-        val x = cx - loc[0]
-        val y = cy - loc[1]
-        if (visibleCursor) {
-            val r = 13 * dp
-            when (mode) {
-                CursorMode.POINT -> {
-                    canvas.drawCircle(x, y, r, shadow)
-                    ring.color = Color.WHITE; canvas.drawCircle(x, y, r, ring)
-                    fill.color = Color.parseColor("#3DDC97"); canvas.drawCircle(x, y, 4 * dp, fill)
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = 12 * dp * scale
+        val c = if (mode == CursorMode.SCROLL_ARMED) 0xFFE8A23D.toInt() else color
+
+        if (mode == CursorMode.PAUSED) {
+            ring.strokeWidth = 2 * dp; ring.color = Color.argb(120, 245, 240, 232)
+            canvas.drawCircle(cx, cy, r * 0.7f, ring)
+            return
+        }
+        // soft glow
+        fill.color = alpha(c, 45); canvas.drawCircle(cx, cy, r * 1.9f, fill)
+        fill.color = alpha(c, 70); canvas.drawCircle(cx, cy, r * 1.35f, fill)
+        // tap pulse
+        if (pulse > 0f) {
+            ring.strokeWidth = 3 * dp; ring.color = alpha(c, (200 * pulse).toInt())
+            canvas.drawCircle(cx, cy, r * (1f + (1f - pulse) * 1.2f), ring)
+        }
+        when (mode) {
+            CursorMode.PINCH, CursorMode.DRAG -> {
+                fill.color = c; canvas.drawCircle(cx, cy, r * 0.75f, fill)
+                ring.strokeWidth = 2.5f * dp; ring.color = 0xFFF5F0E8.toInt()
+                canvas.drawCircle(cx, cy, if (mode == CursorMode.DRAG) r * 1.15f else r * 0.75f, ring)
+            }
+            CursorMode.ZOOM -> {
+                ring.strokeWidth = 3 * dp; ring.color = c
+                canvas.drawCircle(cx, cy, r, ring)
+                canvas.drawCircle(cx, cy, r * 0.5f, ring)
+            }
+            CursorMode.SCROLL_ARMED -> {
+                ring.strokeWidth = 3 * dp; ring.color = c
+                canvas.drawCircle(cx, cy, r, ring)
+                fill.color = c
+                val a = Path().apply {
+                    moveTo(cx, cy - 6 * dp * scale); lineTo(cx - 5 * dp * scale, cy + 3 * dp * scale)
+                    lineTo(cx + 5 * dp * scale, cy + 3 * dp * scale); close()
                 }
-                CursorMode.PINCH -> {
-                    fill.color = Color.argb(170, 61, 220, 151); canvas.drawCircle(x, y, r * 0.8f, fill)
-                    ring.color = Color.WHITE; canvas.drawCircle(x, y, r * 0.8f, ring)
-                }
-                CursorMode.DRAG -> {
-                    fill.color = Color.parseColor("#3DDC97"); canvas.drawCircle(x, y, r * 0.7f, fill)
-                    ring.color = Color.WHITE; canvas.drawCircle(x, y, r * 1.2f, ring)
-                }
-                CursorMode.SCROLL_ARMED -> {
-                    canvas.drawCircle(x, y, r, shadow)
-                    ring.color = Color.parseColor("#FFB020"); canvas.drawCircle(x, y, r, ring)
-                    fill.color = Color.parseColor("#FFB020")
-                    val a = Path().apply {
-                        moveTo(x, y - 6 * dp); lineTo(x - 5 * dp, y + 3 * dp); lineTo(x + 5 * dp, y + 3 * dp); close()
-                    }
-                    canvas.drawPath(a, fill)
-                }
-                CursorMode.PAUSED -> {
-                    ring.color = Color.argb(110, 255, 255, 255); canvas.drawCircle(x, y, r * 0.7f, ring)
-                }
+                canvas.drawPath(a, fill)
+            }
+            else -> {
+                ring.strokeWidth = 3 * dp; ring.color = 0xFFF5F0E8.toInt()
+                canvas.drawCircle(cx, cy, r, ring)
+                fill.color = c; canvas.drawCircle(cx, cy, 4.5f * dp * scale, fill)
             }
         }
-        val t = label
-        if (t != null && SystemClock.uptimeMillis() < labelUntil) {
-            val w = labelText.measureText(t) + 32 * dp
-            val top = 56 * dp - loc[1]
-            val cxs = width / 2f
-            canvas.drawRoundRect(RectF(cxs - w / 2, top, cxs + w / 2, top + 40 * dp), 20 * dp, 20 * dp, labelBg)
-            canvas.drawText(t, cxs, top + 26 * dp, labelText)
+        if (mode == CursorMode.HOLDING && progress > 0f) {
+            ring.strokeWidth = 4 * dp; ring.color = c
+            val rr = r * 1.45f
+            arc.set(cx - rr, cy - rr, cx + rr, cy + rr)
+            canvas.drawArc(arc, -90f, 360f * progress, false, ring)
         }
     }
 }

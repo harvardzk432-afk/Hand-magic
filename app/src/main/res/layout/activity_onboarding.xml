@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg" android:fitsSystemWindows="true"
+    android:orientation="vertical" android:padding="28dp">
+
+    <TextView android:id="@+id/txtStep" style="@style/Hand.Eyebrow"
+        android:layout_width="wrap_content" android:layout_height="wrap_content" />
+
+    <ViewFlipper android:id="@+id/flipper" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1"
+        android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out">
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center_vertical" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="✋" android:textSize="64sp" />
+            <TextView style="@style/Hand.Display" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:text="Control your phone\nwith your hand." />
+            <TextView style="@style/Hand.Body" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Your front camera watches your hand. Point to move a cursor, pinch to tap, flick to scroll and make hand signs to open apps. Everything runs on your phone — no video ever leaves it." />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center_vertical" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📷" android:textSize="64sp" />
+            <TextView style="@style/Hand.Display" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:text="Camera access" />
+            <TextView style="@style/Hand.Body" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:text="Needed to see your hand. Notifications let you stop tracking from anywhere." />
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnObCamera"
+                style="@style/Hand.Button.Soft" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="20dp" android:text="Allow camera" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center_vertical" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="♿" android:textSize="64sp" />
+            <TextView style="@style/Hand.Display" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:text="Accessibility" />
+            <TextView style="@style/Hand.Body" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="This lets Hand Control draw the cursor and tap, hold and scroll for you. It doesn't read what's on your screen.\n\nIf the switch is greyed out: open App info → ⋮ (top right) → Allow restricted settings, then come back." />
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnObAccess"
+                style="@style/Hand.Button.Soft" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="20dp" android:text="Open accessibility settings" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnObAppInfo"
+                style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Open App info" android:textColor="@color/clay" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center_vertical" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📱" android:textSize="64sp" />
+            <TextView style="@style/Hand.Display" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:text="Set up your phone" />
+            <TextView style="@style/Hand.Body" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Prop your phone up so the front camera can see your hand about 30–50 cm away, in good light.\n\nNext, a quick calibration fits the cursor to how far you like to move." />
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnObCalibrate"
+                style="@style/Hand.Button.Soft" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="20dp" android:text="Calibrate now" />
+        </LinearLayout>
+    </ViewFlipper>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnObBack"
+            style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Back" android:textColor="@color/muted" />
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnObNext"
+            style="@style/Hand.Button" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:paddingStart="32dp" android:paddingEnd="32dp" android:text="Next" />
+    </LinearLayout>
+</LinearLayout>

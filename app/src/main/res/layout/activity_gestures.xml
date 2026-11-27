@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg" android:fitsSystemWindows="true">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+
+        <TextView android:id="@+id/btnBack" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:padding="4dp" android:text="←  Back" android:textColor="@color/muted" android:textSize="15sp" />
+
+        <TextView style="@style/Hand.Display" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:text="Gestures" />
+        <TextView style="@style/Hand.Body" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:text="Hold a hand sign for under a second to trigger it. Tap one to change what it does." />
+
+        <com.google.android.material.card.MaterialCardView android:id="@+id/cardScope"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp" android:clickable="true" android:focusable="true"
+            app:cardBackgroundColor="@color/clay_soft" app:strokeWidth="0dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center_vertical" android:orientation="horizontal" android:padding="16dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="APPLIES TO" android:textColor="@color/clay_dark" android:textSize="11sp"
+                        android:letterSpacing="0.14" android:textStyle="bold" />
+                    <TextView android:id="@+id/txtScope" style="@style/Hand.Title" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="All apps" android:textSize="18sp" />
+                </LinearLayout>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="Change" android:textColor="@color/clay_dark" android:textStyle="bold" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <LinearLayout android:id="@+id/listGestures" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="vertical" />
+
+        <TextView style="@style/Hand.Eyebrow" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginTop="24dp" android:text="Always on" />
+        <TextView style="@style/Hand.Body" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:lineSpacingExtra="6dp" android:textColor="@color/text"
+            android:text="☝️ Point → cursor   ·   🤏 Pinch → tap / hold\n✊→☝️ next   ·   ✊→✌️ previous   ·   ✊↔ swipe\n🤏🤏 zoom   ·   🖐 hold → pause\n\nTip: make hand signs from an open hand, not straight from a fist (a fist gets ready to scroll)." />
+    </LinearLayout>
+</ScrollView>

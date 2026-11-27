@@ -1,101 +1,130 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:fitsSystemWindows="true">
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg" android:fitsSystemWindows="true">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="20dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textColor="@color/text"
-            android:textSize="28sp"
-            android:textStyle="bold" />
+        <TextView style="@style/Hand.Eyebrow" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Hand Control" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:text="Control your phone with your finger"
-            android:textColor="@color/muted" />
+        <TextView style="@style/Hand.Display" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:text="Your hand is\nthe touchscreen." />
 
-        <Button
-            android:id="@+id/btnCamera"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="1. Allow camera" />
+        <TextView style="@style/Hand.Body" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:text="Point, pinch and flick — no touching needed." />
 
-        <Button
-            android:id="@+id/btnAccess"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="2. Turn on Accessibility" />
+        <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="28dp">
+            <View android:layout_width="236dp" android:layout_height="236dp"
+                android:layout_gravity="center" android:background="@drawable/bg_ring" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStart" style="@style/Hand.Button"
+                android:layout_width="188dp" android:layout_height="188dp"
+                android:layout_gravity="center" android:insetTop="0dp" android:insetBottom="0dp"
+                android:padding="0dp" android:text="Start" android:textSize="24sp"
+                android:fontFamily="serif" app:cornerRadius="94dp" />
+        </FrameLayout>
 
-        <TextView
-            android:id="@+id/txtRestricted"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:text="If the switch is greyed out: App info → ⋮ (top right) → Allow restricted settings, then try again."
-            android:textColor="@color/muted"
-            android:textSize="12sp" />
+        <TextView android:id="@+id/txtStatus" style="@style/Hand.Body"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:gravity="center" />
 
-        <Button
-            android:id="@+id/btnStart"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginTop="8dp"
-            android:text="Start"
-            android:textSize="18sp" />
+        <com.google.android.material.card.MaterialCardView android:id="@+id/cardSetup"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp" app:cardBackgroundColor="@color/clay_soft"
+            app:strokeWidth="0dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="20dp">
+                <TextView style="@style/Hand.Title" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:text="Finish setting up" />
+                <TextView style="@style/Hand.Body" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                    android:text="Camera and accessibility access are needed before you start." />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnSetup"
+                    style="@style/Hand.Button" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                    android:text="Continue setup" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-        <TextView
-            android:id="@+id/txtStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:textColor="@color/muted" />
+        <com.google.android.material.card.MaterialCardView android:id="@+id/navGestures"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp" android:clickable="true" android:focusable="true">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center_vertical" android:orientation="horizontal" android:padding="18dp">
+                <TextView android:layout_width="48dp" android:layout_height="48dp"
+                    android:gravity="center" android:text="🖕" android:textSize="26sp"
+                    android:background="@drawable/bg_ring" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/Hand.Title" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="Gestures" android:textSize="18sp" />
+                    <TextView style="@style/Hand.Body" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="Pick what each hand sign does, per app" android:textSize="13sp" />
+                </LinearLayout>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="›" android:textColor="@color/muted" android:textSize="28sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-        <TextView
-            android:id="@+id/lblReach"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:textColor="@color/text" />
+        <com.google.android.material.card.MaterialCardView android:id="@+id/navCalibrate"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:clickable="true" android:focusable="true">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center_vertical" android:orientation="horizontal" android:padding="18dp">
+                <TextView android:layout_width="48dp" android:layout_height="48dp"
+                    android:gravity="center" android:text="🎯" android:textSize="24sp"
+                    android:background="@drawable/bg_ring" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/Hand.Title" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="Calibrate &amp; test" android:textSize="18sp" />
+                    <TextView style="@style/Hand.Body" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="See your hand live and fit the cursor to your reach" android:textSize="13sp" />
+                </LinearLayout>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="›" android:textColor="@color/muted" android:textSize="28sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-        <SeekBar
-            android:id="@+id/seekReach"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="30" />
+        <com.google.android.material.card.MaterialCardView android:id="@+id/navSettings"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:clickable="true" android:focusable="true">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center_vertical" android:orientation="horizontal" android:padding="18dp">
+                <TextView android:layout_width="48dp" android:layout_height="48dp"
+                    android:gravity="center" android:text="⚙️" android:textSize="22sp"
+                    android:background="@drawable/bg_ring" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/Hand.Title" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="Settings" android:textSize="18sp" />
+                    <TextView style="@style/Hand.Body" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="Cursor, speed, smoothing, haptics, battery" android:textSize="13sp" />
+                </LinearLayout>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="›" android:textColor="@color/muted" android:textSize="28sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-        <TextView
-            android:id="@+id/lblSmooth"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:textColor="@color/text" />
+        <TextView style="@style/Hand.Eyebrow" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginTop="28dp" android:text="Built-in moves" />
 
-        <SeekBar
-            android:id="@+id/seekSmooth"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="9" />
+        <com.google.android.material.card.MaterialCardView android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:padding="18dp" android:lineSpacingExtra="7dp" android:textColor="@color/text"
+                android:textSize="15sp"
+                android:text="☝️  Point → move the cursor\n🤏  Quick pinch → tap  ·  twice → double tap\n🤏  Pinch and hold → press / drag\n✊ → ☝️  Fist, flick index up → next\n✊ → ✌️  Fist, flick two fingers → previous\n✊ ↔  Fist, move sideways → swipe left / right\n🤏🤏  Pinch with both hands → zoom\n🖐  Hold open palm → pause / resume" />
+        </com.google.android.material.card.MaterialCardView>
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:background="@color/card"
-            android:lineSpacingExtra="4dp"
-            android:padding="16dp"
-            android:text="☝️  Point index finger → move cursor\n🤏  Quick pinch (thumb + index) → tap\n🤏  Pinch and hold → hold / drag\n✊➡☝️  Fist, then flick index up → scroll next (TikTok)\n✊👍  Fist, then pop thumb out → scroll back\n✌️  Peace sign, hold 1s → Back\n🖐  Open palm, hold 1.5s → pause / resume\n\nTip: lean the phone so the front camera sees your hand ~30–50 cm away."
-            android:textColor="@color/text" />
+        <TextView style="@style/Hand.Body" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="16dp" android:gravity="center"
+            android:text="Tip: add the Hand Control tile to Quick Settings to start it anywhere." android:textSize="13sp" />
     </LinearLayout>
 </ScrollView>

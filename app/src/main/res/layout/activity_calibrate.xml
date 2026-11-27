@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#141413">
+
+    <androidx.camera.view.PreviewView android:id="@+id/preview"
+        android:layout_width="match_parent" android:layout_height="match_parent" />
+
+    <com.harvey.handcontrol.SkeletonView android:id="@+id/skeleton"
+        android:layout_width="match_parent" android:layout_height="match_parent" />
+
+    <com.harvey.handcontrol.CalibTargetView android:id="@+id/target"
+        android:layout_width="match_parent" android:layout_height="match_parent" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:fitsSystemWindows="true" android:orientation="vertical" android:padding="16dp">
+
+        <com.google.android.material.card.MaterialCardView android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="16dp">
+                <TextView style="@style/Hand.Eyebrow" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:text="Live gesture" />
+                <TextView android:id="@+id/txtPose" style="@style/Hand.Title" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textSize="24sp" />
+                <TextView android:id="@+id/txtFingers" style="@style/Hand.Body" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:layout_marginTop="2dp" android:textSize="13sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <View android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1" />
+
+        <com.google.android.material.card.MaterialCardView android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="16dp">
+                <TextView android:id="@+id/txtInstruction" style="@style/Hand.Body" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:textColor="@color/text"
+                    android:text="Try your gestures — the card above shows what I see. Calibrate to fit the cursor to how far you like to move." />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp" android:orientation="horizontal">
+                    <com.google.android.material.button.MaterialButton android:id="@+id/btnCalib"
+                        style="@style/Hand.Button" android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:text="Calibrate" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/btnDone"
+                        style="@style/Hand.Button.Soft" android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp" android:layout_weight="1" android:text="Done" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
+</FrameLayout>
