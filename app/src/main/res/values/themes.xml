@@ -31,6 +31,8 @@
         <item name="android:windowAnimationStyle">@null</item>
     </style>
 
+    <style name="Hand" />
+
     <style name="Hand.Card" parent="Widget.Material3.CardView.Outlined">
         <item name="cardBackgroundColor">@color/surface</item>
         <item name="strokeColor">@color/border</item>
