@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Hand Control</string>
+    <string name="a11y_description">Lets Hand Control draw the finger cursor and tap, hold and scroll for you based on your hand gestures from the front camera. No screen content is read.</string>
+</resources>
