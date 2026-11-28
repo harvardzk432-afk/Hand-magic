@@ -31,8 +31,8 @@ class CalibrateActivity : BaseActivity() {
     private var eyeStep = -1
     private var eyeStepStart = 0L
     private val eyeTargets = listOf(
-        0.5f to 0.5f, 0.12f to 0.12f, 0.5f to 0.12f, 0.88f to 0.12f, 0.88f to 0.5f,
-        0.88f to 0.88f, 0.5f to 0.88f, 0.12f to 0.88f, 0.12f to 0.5f
+        0.5f to 0.5f, 0.1f to 0.24f, 0.5f to 0.24f, 0.9f to 0.24f, 0.9f to 0.5f,
+        0.9f to 0.74f, 0.5f to 0.74f, 0.1f to 0.74f, 0.1f to 0.5f
     )
     private val eyeRows = ArrayList<FloatArray>()
     private val eyeTx = ArrayList<Float>()
