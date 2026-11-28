@@ -113,12 +113,13 @@ class CalibrateActivity : BaseActivity() {
             target.progress = 0f
             return
         }
-        val f = HandFeatures(hand.pts, frame.aspect)
+        val f = HandFeatures(hand, frame.aspect)
         txtPose.text = Poses.describe(f)
         val names = arrayOf("Thumb", "Index", "Middle", "Ring", "Pinky")
         txtFingers.text = names.indices.joinToString("  ") { i ->
             names[i] + " " + when (f.states[i]) { 1 -> "↑"; 0 -> "↓"; else -> "·" }
-        } + (if (frame.hands.size > 1) "   ·   2 hands" else "")
+        } + (if (frame.hands.size > 1) "   ·   2 hands" else "") +
+            "\nPinch gap " + String.format("%.2f", f.pinch) + if (f.pinch < 0.17f) "  — touching ✓" else ""
 
         if (step in 0..3) {
             val now = SystemClock.uptimeMillis()

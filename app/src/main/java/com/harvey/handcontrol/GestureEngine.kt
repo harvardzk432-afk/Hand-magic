@@ -36,6 +36,13 @@ class GestureEngine(private val out: Output) {
     var calib: FloatArray? = null
     var handPref = "auto"
     var zoomEnabled = true
+    /** 1..10 — higher means thumb and index must really touch. */
+    var pinchTightness = 7
+
+    private val pinchOn get() = 0.30f - pinchTightness.coerceIn(1, 10) * 0.02f   // default 0.16 ≈ touching
+    private val pinchOff get() = pinchOn + 0.11f                                  // release gap (no flicker)
+    private var pinchSmooth = 1f
+    private var pinchFrames = 0
 
     var paused = false
         private set
@@ -100,11 +107,14 @@ class GestureEngine(private val out: Output) {
         val hands = frame.hands
         val primary = pickPrimary(hands)
         val secondary = hands.firstOrNull { it !== primary }
-        val f = HandFeatures(primary.pts, frame.aspect)
+        val f = HandFeatures(primary, frame.aspect)
 
         if (now - lastSeen > 300) {
             fx.reset(); fy.reset(); history.clear()
+            pinchSmooth = f.pinch; pinchFrames = 0
         }
+        // light smoothing of the thumb–index gap so one noisy frame can't start or end a pinch
+        pinchSmooth = pinchSmooth * 0.35f + f.pinch * 0.65f
         lastSeen = now
         val minCut = 3.3f - smoothing.coerceIn(1, 10) * 0.3f
         fx.minCutoff = minCut; fy.minCutoff = minCut
@@ -119,8 +129,8 @@ class GestureEngine(private val out: Output) {
 
         // --- Two-hand zoom ---
         if (zooming) {
-            val g = secondary?.let { HandFeatures(it.pts, frame.aspect) }
-            if (g == null || f.pinch > 0.45f || g.pinch > 0.45f) {
+            val g = secondary?.let { HandFeatures(it, frame.aspect) }
+            if (g == null || f.pinch > pinchOff || g.pinch > pinchOff) {
                 zooming = false
                 out.zoom(w / 2f, h / 2f, zoomCur / zoomStart)
                 freezeUntil = now + 300
@@ -132,8 +142,8 @@ class GestureEngine(private val out: Output) {
             return
         }
         if (zoomEnabled && secondary != null && !dragging && !paused) {
-            val g = HandFeatures(secondary.pts, frame.aspect)
-            if (f.pinch < 0.32f && g.pinch < 0.32f) {
+            val g = HandFeatures(secondary, frame.aspect)
+            if (f.pinch < pinchOn && g.pinch < pinchOn) {
                 zooming = true
                 pinching = false
                 zoomStart = pinchGap(f, g, frame.aspect).coerceAtLeast(1e-3f)
@@ -165,19 +175,21 @@ class GestureEngine(private val out: Output) {
         }
 
         // --- Pinch: tap / double tap / hold / drag ---
-        if (!pinching && f.pinch < 0.30f && f.indexRatio > 1.2f && !armed) {
+        // pinch only counts when fingertips actually touch, confirmed on 2 frames in a row
+        pinchFrames = if (pinchSmooth < pinchOn && f.indexRatio > 1.1f) pinchFrames + 1 else 0
+        if (!pinching && pinchFrames >= 2 && !armed) {
             pinching = true
             dragging = false
             pinchStart = now
-            // where the cursor was ~120 ms ago, before the fingertip dipped into the pinch
-            val past = history.lastOrNull { now - it[0] >= 120 } ?: history.first()
+            // where the cursor was before the fingers started closing, so the tap lands where you aimed
+            val past = history.lastOrNull { now - it[0] >= 180 } ?: history.first()
             anchorX = past[1]; anchorY = past[2]
             offX = anchorX - tx; offY = anchorY - ty
         }
         if (pinching) {
             val cx = (tx + offX).coerceIn(0f, w - 1f)
             val cy = (ty + offY).coerceIn(0f, h - 1f)
-            if (f.pinch > 0.45f) {
+            if (pinchSmooth > pinchOff) {
                 pinching = false
                 if (dragging) {
                     out.touchUp(cx, cy)

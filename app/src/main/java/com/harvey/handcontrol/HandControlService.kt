@@ -22,21 +22,24 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.DisplayMetrics
+import android.view.Choreographer
 import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.FrameLayout
 import android.widget.TextView
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 
 class HandControlService : AccessibilityService(), GestureEngine.Output {
 
     private var wm: WindowManager? = null
     private var cursorView: CursorView? = null
-    private var cursorLp: WindowManager.LayoutParams? = null
+    private var overlayRoot: FrameLayout? = null
     private var labelView: TextView? = null
     private val engine = GestureEngine(this)
     private var screenW = 1080
@@ -45,8 +48,25 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
     private var showLabels = true
     private var currentPkg: String? = null
     private var torchOn = false
-    private var lastPosX = -1
-    private var lastPosY = -1
+
+    // 120 Hz renderer: camera gives ~30 positions/s, the cursor glides between them every screen refresh
+    private var tgtX = 0f
+    private var tgtY = 0f
+    private var tgtTime = 0L
+    private var velX = 0f
+    private var velY = 0f
+    private var rX = 0f
+    private var rY = 0f
+    private var hasTarget = false
+    private var looping = false
+    private var lastFrameMs = 0L
+    private val vsync = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!looping) return
+            renderFrame()
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
 
     // continued-stroke state for press/drag
     private var stroke: GestureDescription.StrokeDescription? = null
@@ -96,7 +116,8 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         HandBridge.onFrame = null
         HandBridge.onStopped = null
         Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefListener)
-        cursorView?.let { runCatching { wm?.removeView(it) } }
+        looping = false
+        overlayRoot?.let { runCatching { wm?.removeView(it) } }
         labelView?.let { runCatching { wm?.removeView(it) } }
         cursorView = null
         labelView = null
@@ -110,16 +131,14 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         engine.calib = Prefs.calibration(this)
         engine.handPref = p.getString(Prefs.HAND, "auto") ?: "auto"
         engine.zoomEnabled = p.getBoolean(Prefs.ZOOM, true)
+        engine.pinchTightness = p.getInt(Prefs.PINCH, 7)
         showLabels = p.getBoolean(Prefs.LABELS, true)
         cursorView?.color = Prefs.cursorColor(this)
         val newSize = (76 * resources.displayMetrics.density * Prefs.cursorScale(this)).toInt()
         if (newSize != cursorSizePx) {
             cursorSizePx = newSize
             cursorView?.scale = Prefs.cursorScale(this)
-            cursorLp?.let { lp ->
-                lp.width = newSize; lp.height = newSize
-                runCatching { wm?.updateViewLayout(cursorView, lp) }
-            }
+            cursorView?.layoutParams = FrameLayout.LayoutParams(newSize, newSize)
         }
     }
 
@@ -157,18 +176,24 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         return lp
     }
 
-    /** A small window that follows the finger (not a full-screen layer), so the phone keeps its refresh rate. */
+    /** Transparent layer that never takes touches; the cursor slides on it via GPU translation every refresh. */
     private fun addOverlays() {
         cursorSizePx = (76 * resources.displayMetrics.density * Prefs.cursorScale(this)).toInt()
+        val root = FrameLayout(this)
         val view = CursorView(this)
         view.color = Prefs.cursorColor(this)
         view.scale = Prefs.cursorScale(this)
         view.visibility = View.GONE
-        val lp = overlayParams(cursorSizePx, cursorSizePx)
+        root.addView(view, FrameLayout.LayoutParams(cursorSizePx, cursorSizePx))
+        if (Build.VERSION.SDK_INT >= 35) {
+            root.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+            view.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+        }
+        val lp = overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
         lp.gravity = Gravity.TOP or Gravity.START
-        wm?.addView(view, lp)
+        wm?.addView(root, lp)
+        overlayRoot = root
         cursorView = view
-        cursorLp = lp
 
         val d = resources.displayMetrics.density
         val label = TextView(this).apply {
@@ -194,20 +219,54 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
 
     override fun showCursor(x: Float, y: Float, mode: CursorMode, progress: Float) {
         val v = cursorView ?: return
-        val lp = cursorLp ?: return
+        val now = SystemClock.uptimeMillis()
+        val moving = mode == CursorMode.POINT || mode == CursorMode.DRAG || mode == CursorMode.PINCH
+        if (!hasTarget || v.visibility != View.VISIBLE) {
+            rX = x; rY = y; velX = 0f; velY = 0f
+        } else if (moving) {
+            val dt = (now - tgtTime).coerceIn(1L, 100L).toFloat()
+            velX = velX * 0.5f + (x - tgtX) / dt * 0.5f
+            velY = velY * 0.5f + (y - tgtY) / dt * 0.5f
+        } else {
+            velX = 0f; velY = 0f
+        }
+        tgtX = x; tgtY = y; tgtTime = now; hasTarget = true
         if (v.visibility != View.VISIBLE) v.visibility = View.VISIBLE
         v.set(mode, progress)
-        val nx = (x - cursorSizePx / 2f).toInt()
-        val ny = (y - cursorSizePx / 2f).toInt()
-        if (nx != lastPosX || ny != lastPosY) {
-            lastPosX = nx; lastPosY = ny
-            lp.x = nx; lp.y = ny
-            runCatching { wm?.updateViewLayout(v, lp) }
+        if (!looping) {
+            looping = true
+            lastFrameMs = now
+            Choreographer.getInstance().postFrameCallback(vsync)
+        }
+    }
+
+    /** Runs every screen refresh (120 Hz): predicts a little ahead of the last camera position and glides there. */
+    private fun renderFrame() {
+        val v = cursorView ?: return
+        val now = SystemClock.uptimeMillis()
+        val dt = (now - lastFrameMs).coerceIn(1L, 50L).toFloat()
+        lastFrameMs = now
+        val ahead = (now - tgtTime).coerceAtMost(28L).toFloat()
+        val px = tgtX + velX * ahead
+        val py = tgtY + velY * ahead
+        val k = 1f - exp(-dt / 26f)
+        rX += (px - rX) * k
+        rY += (py - rY) * k
+        rX = rX.coerceIn(0f, screenW - 1f)
+        rY = rY.coerceIn(0f, screenH - 1f)
+        v.translationX = rX - cursorSizePx / 2f
+        v.translationY = rY - cursorSizePx / 2f
+        // a held press/drag follows the smooth cursor too, so dragged things move at the screen's rate
+        if (stroke != null && !pendingUp) {
+            pendingX = rX; pendingY = rY
+            if (!inFlight) flush()
         }
     }
 
     override fun hideCursor() {
         cursorView?.visibility = View.GONE
+        hasTarget = false
+        if (stroke == null) looping = false
     }
 
     override fun label(text: String) {
@@ -344,7 +403,7 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
     }
 
     override fun touchMove(x: Float, y: Float) {
-        if (stroke == null) return
+        if (stroke == null || looping) return
         pendingX = x; pendingY = y
         if (!inFlight) flush()
     }
@@ -365,7 +424,7 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         if (!pendingUp && hypot(tx - lastX, ty - lastY) < 1.5f) {
             // finger is still: tiny keep-alive wiggle now and then so the press stays held
             if (now - lastSend < 200) {
-                cursorView?.postDelayed({ if (!inFlight && stroke != null) flush() }, 60)
+                if (!looping) cursorView?.postDelayed({ if (!inFlight && stroke != null) flush() }, 60)
                 return
             }
             jitter = -jitter
@@ -375,7 +434,7 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         val path = Path().apply { moveTo(lastX, lastY); lineTo(tx, ty) }
         val end = pendingUp
         val next = try {
-            s.continueStroke(path, 0, 16, !end)
+            s.continueStroke(path, 0, 8, !end)
         } catch (e: Exception) {
             stroke = null; inFlight = false
             return

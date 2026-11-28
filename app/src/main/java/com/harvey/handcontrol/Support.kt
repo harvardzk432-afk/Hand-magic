@@ -43,6 +43,7 @@ object Prefs {
     const val BATTERY = "battery_saver"
     const val LABELS = "labels"
     const val ZOOM = "two_hand_zoom"
+    const val PINCH = "pinch_tightness"  // 1..10, higher = fingers must touch more firmly
     const val ONBOARDED = "onboarded"
     const val CALIBRATED = "calibrated"
     const val CAL_MINX = "cal_minx"
@@ -174,12 +175,14 @@ class HandTracker(
                         for (h in lms.indices) {
                             val l = lms[h]
                             val arr = FloatArray(42)
+                            val zs = FloatArray(21)
                             for (i in 0 until 21) {
                                 arr[i * 2] = l[i].x()
                                 arr[i * 2 + 1] = l[i].y()
+                                zs[i] = l[i].z()
                             }
                             val right = sides.getOrNull(h)?.firstOrNull()?.categoryName() == "Right"
-                            hands.add(Hand(arr, right))
+                            hands.add(Hand(arr, right, zs))
                         }
                         if (hands.isNotEmpty()) lastHandAt = SystemClock.uptimeMillis()
                         val frame = if (hands.isEmpty()) null

@@ -5,7 +5,7 @@ import android.content.Intent
 import kotlin.math.hypot
 
 /** One detected hand: 21 landmarks as x,y pairs (normalized, mirrored like a selfie). */
-class Hand(val pts: FloatArray, val isRight: Boolean)
+class Hand(val pts: FloatArray, val isRight: Boolean, val z: FloatArray? = null)
 
 class HandFrame(val hands: List<Hand>, val aspect: Float)
 
@@ -21,14 +21,21 @@ class PoseTemplate(
 )
 
 /** Measurements of one hand. */
-class HandFeatures(val pts: FloatArray, private val aspect: Float) {
+class HandFeatures(val pts: FloatArray, private val aspect: Float, private val z: FloatArray? = null) {
+    constructor(h: Hand, aspect: Float) : this(h.pts, aspect, h.z)
     fun x(i: Int) = pts[i * 2]
     fun y(i: Int) = pts[i * 2 + 1]
     fun d(i: Int, j: Int): Float = hypot((x(i) - x(j)) * aspect, y(i) - y(j))
 
     val handSize: Float = d(0, 9).coerceAtLeast(1e-4f)
     val indexRatio: Float = d(8, 0) / d(5, 0).coerceAtLeast(1e-4f)
-    val pinch: Float = d(4, 8) / handSize
+    /** Thumb tip ↔ index tip gap in 3D (includes depth), relative to hand size. ~0.1 = touching. */
+    val pinch: Float = run {
+        val dz = if (z != null) (z[4] - z[8]) * aspect else 0f
+        val dx = (x(4) - x(8)) * aspect
+        val dy = y(4) - y(8)
+        kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) / handSize
+    }
     val thumbOut: Float = d(4, 9) / handSize
 
     /** 1 = extended, 0 = curled, -1 = unsure. Order: thumb, index, middle, ring, pinky. */
@@ -100,7 +107,7 @@ object Poses {
         templates.firstOrNull { f.matches(it.pattern) && (!it.needThumbUp || f.thumbPointsUp) }
 
     fun describe(f: HandFeatures): String = when {
-        f.pinch < 0.30f && f.indexRatio > 1.2f -> "🤏 Pinch"
+        f.pinch < 0.17f && f.indexRatio > 1.2f -> "🤏 Pinch"
         f.isPalm -> "🖐 Open palm"
         f.isFist -> "✊ Fist"
         else -> detect(f)?.let { "${it.emoji} ${it.title}" } ?: if (f.isPoint) "☝️ Pointing" else "…"

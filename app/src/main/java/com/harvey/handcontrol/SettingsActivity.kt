@@ -33,6 +33,20 @@ class SettingsActivity : BaseActivity() {
             lblSmooth.text = "Smoothing · ${v.toInt()}"
         }
 
+        val lblPinch = findViewById<TextView>(R.id.lblPinch)
+        val sPinch = findViewById<Slider>(R.id.sliderPinch)
+        fun pinchText(v: Int) = "Pinch tightness · $v  " + when {
+            v >= 8 -> "(fingers must press together)"
+            v >= 5 -> "(fingers must touch)"
+            else -> "(close is enough)"
+        }
+        sPinch.value = p.getInt(Prefs.PINCH, 7).coerceIn(1, 10).toFloat()
+        lblPinch.text = pinchText(sPinch.value.toInt())
+        sPinch.addOnChangeListener { _, v, _ ->
+            p.edit().putInt(Prefs.PINCH, v.toInt()).apply()
+            lblPinch.text = pinchText(v.toInt())
+        }
+
         val txtCalib = findViewById<TextView>(R.id.txtCalib)
         val btnReset = findViewById<MaterialButton>(R.id.btnResetCalib)
         fun calibText() {
