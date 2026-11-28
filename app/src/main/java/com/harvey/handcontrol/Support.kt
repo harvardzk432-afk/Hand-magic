@@ -33,6 +33,8 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
 
 object Prefs {
     const val NAME = "settings"
@@ -47,7 +49,7 @@ object Prefs {
     const val ZOOM = "two_hand_zoom"
     const val FOLLOW = "cursor_follows"     // hand (palm), finger (index tip) or eyes
     const val BLINK_TAP = "blink_tap"
-    const val EYE_COEF = "eye_coef"
+    const val EYE_COEF = "eye_coef_3d"
     const val PINCH = "pinch_tightness"  // 1..10, higher = fingers must touch more firmly
     const val ONBOARDED = "onboarded"
     const val CALIBRATED = "calibrated"
@@ -73,7 +75,7 @@ object Prefs {
     fun eyeCoef(ctx: Context): FloatArray? {
         val s = get(ctx).getString(EYE_COEF, null) ?: return null
         val v = s.split(',').mapNotNull { it.toFloatOrNull() }
-        return if (v.size == 10) v.toFloatArray() else null
+        return if (v.size == 8) v.toFloatArray() else null
     }
 
     fun cursorColor(ctx: Context): Int = when (get(ctx).getString(CURSOR_COLOR, "clay")) {
@@ -203,6 +205,7 @@ class HandTracker(
                     .setBaseOptions(base("face_landmarker.task", d))
                     .setNumFaces(1)
                     .setOutputFaceBlendshapes(true)
+                    .setOutputFacialTransformationMatrixes(true)
                     .setMinFaceDetectionConfidence(0.5f)
                     .setMinFacePresenceConfidence(0.5f)
                     .setMinTrackingConfidence(0.5f)
@@ -271,7 +274,22 @@ class HandTracker(
                         val gx2 = (x(473) - x(362)) / (x(263) - x(362)).let { if (abs(it) < 1e-4f) 1e-4f else it }
                         val gy1 = (y(468) - y(159)) / (y(145) - y(159)).let { if (abs(it) < 1e-4f) 1e-4f else it }
                         val gy2 = (y(473) - y(386)) / (y(374) - y(386)).let { if (abs(it) < 1e-4f) 1e-4f else it }
-                        face = FaceData((gx1 + gx2) / 2f, (gy1 + gy2) / 2f, x(1), y(1), bl, br)
+                        // head pose: MediaPipe's metric face model gives position (cm) + rotation
+                        val m = r.facialTransformationMatrixes().orElse(null)?.firstOrNull()
+                        val ipd = hypot((x(468) - x(473)) * aspect, y(468) - y(473)).coerceAtLeast(1e-4f)
+                        val midX = (x(468) + x(473)) / 2f
+                        val midY = (y(468) + y(473)) / 2f
+                        val tx: Float; val ty: Float; val dist: Float; val yaw: Float; val pitch: Float
+                        if (m != null && m.size >= 16 && abs(m[14]) > 1f) {
+                            tx = m[12]; ty = m[13]; dist = abs(m[14])
+                            yaw = atan2(m[8], m[10]); pitch = atan2(-m[9], m[10])
+                        } else {
+                            // fallback: eye spacing tells distance (≈6.3 cm between pupils)
+                            dist = 6.3f / ipd * 0.75f
+                            tx = (midX - 0.5f) * dist; ty = (midY - 0.5f) * dist
+                            yaw = (x(1) - midX) * aspect / ipd; pitch = (y(1) - midY) / ipd
+                        }
+                        face = FaceData((gx1 + gx2) / 2f, (gy1 + gy2) / 2f, x(1), y(1), bl, br, tx, ty, dist, yaw, pitch)
                     }
                 } catch (e: Exception) {
                     Log.w("HandControl", "face detect failed", e)

@@ -378,9 +378,10 @@ class GestureEngine(private val out: Output) {
         val sx: Float
         val sy: Float
         if (c != null) {
-            val f = face.features()
-            sx = c[0] * f[0] + c[1] * f[1] + c[2] * f[2] + c[3] * f[3] + c[4] * f[4]
-            sy = c[5] * f[0] + c[6] * f[1] + c[7] * f[2] + c[8] * f[3] + c[9] * f[4]
+            val a = face.featuresX()
+            val b = face.featuresY()
+            sx = c[0] * a[0] + c[1] * a[1] + c[2] * a[2] + c[3] * a[3]
+            sy = c[4] * b[0] + c[5] * b[1] + c[6] * b[2] + c[7] * b[3]
         } else {
             // not calibrated yet: point with your head (nose)
             sx = (face.hx - 0.38f) / 0.24f

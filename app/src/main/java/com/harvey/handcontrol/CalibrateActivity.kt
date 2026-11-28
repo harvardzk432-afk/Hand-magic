@@ -31,10 +31,10 @@ class CalibrateActivity : BaseActivity() {
     private var eyeStep = -1
     private var eyeStepStart = 0L
     private val eyeTargets = listOf(
-        0.5f to 0.5f, 0.1f to 0.24f, 0.5f to 0.24f, 0.9f to 0.24f, 0.9f to 0.5f,
-        0.9f to 0.74f, 0.5f to 0.74f, 0.1f to 0.74f, 0.1f to 0.5f
+        0.5f to 0.5f, 0.08f to 0.5f, 0.92f to 0.5f, 0.5f to 0.24f, 0.5f to 0.76f
     )
     private val eyeRows = ArrayList<FloatArray>()
+    private val eyeRowsY = ArrayList<FloatArray>()
     private val eyeTx = ArrayList<Float>()
     private val eyeTy = ArrayList<Float>()
     private var step = -1
@@ -131,7 +131,9 @@ class CalibrateActivity : BaseActivity() {
                 face.blinkR > 0.6f && face.blinkL < 0.3f -> "😜 Wink (right)"
                 else -> "👁 Eyes tracked"
             }
-            txtFingers.text = "Eyes L " + String.format("%.2f", face.blinkL) + "  R " + String.format("%.2f", face.blinkR) + "  (1 = closed)"
+            txtFingers.text = "Distance ≈ " + face.dist.toInt() + " cm   ·   head " +
+                Math.toDegrees(face.yaw.toDouble()).toInt() + "° / " + Math.toDegrees(face.pitch.toDouble()).toInt() + "°" +
+                "\nEyes L " + String.format("%.2f", face.blinkL) + "  R " + String.format("%.2f", face.blinkR) + "  (1 = closed)"
             return
         }
         if (hand == null) {
@@ -167,13 +169,13 @@ class CalibrateActivity : BaseActivity() {
     // ---------- eye calibration: look at 9 dots ----------
     private fun startEyes() {
         if (step >= 0) cancelCalibration()
-        eyeRows.clear(); eyeTx.clear(); eyeTy.clear()
+        eyeRows.clear(); eyeRowsY.clear(); eyeTx.clear(); eyeTy.clear()
         eyeStep = 0
         eyeStepStart = SystemClock.uptimeMillis()
         btnEyes.text = "Cancel"
         skeleton.visibility = View.INVISIBLE
         target.setPoint(eyeTargets[0].first, eyeTargets[0].second)
-        txtInstruction.text = "Keep your head still and look at the dot until it fills (1/9)."
+        txtInstruction.text = "One-time setup: look at each dot until it fills (1/5). After this it works at any distance."
     }
 
     private fun stopEyes(msg: String) {
@@ -187,30 +189,31 @@ class CalibrateActivity : BaseActivity() {
     private fun eyeFrame(face: FaceData?) {
         val now = SystemClock.uptimeMillis()
         val t = now - eyeStepStart
-        target.progress = ((t - 700) / 1100f).coerceIn(0f, 1f)
+        target.progress = ((t - 600) / 900f).coerceIn(0f, 1f)
         // skip the first 0.7 s (eyes still moving), then sample for ~1.1 s
-        if (face != null && t > 700 && face.blinkL < 0.35f && face.blinkR < 0.35f) {
-            eyeRows += face.features()
+        if (face != null && t > 600 && face.blinkL < 0.35f && face.blinkR < 0.35f) {
+            eyeRows += face.featuresX()
+            eyeRowsY += face.featuresY()
             eyeTx += eyeTargets[eyeStep].first
             eyeTy += eyeTargets[eyeStep].second
         }
-        if (t < 1800) return
+        if (t < 1500) return
         Haptics.tick(this)
         eyeStep++
         eyeStepStart = now
         if (eyeStep < eyeTargets.size) {
             target.setPoint(eyeTargets[eyeStep].first, eyeTargets[eyeStep].second)
-            txtInstruction.text = "Look at the dot until it fills (${eyeStep + 1}/9)."
+            txtInstruction.text = "Look at the dot until it fills (${eyeStep + 1}/5)."
             return
         }
         val cx = if (eyeRows.size >= 30) Fit.solve(eyeRows, eyeTx) else null
-        val cy = if (eyeRows.size >= 30) Fit.solve(eyeRows, eyeTy) else null
+        val cy = if (eyeRowsY.size >= 30) Fit.solve(eyeRowsY, eyeTy) else null
         if (cx == null || cy == null) {
             stopEyes("Couldn't see your eyes well enough — try better light, face the camera, and keep your head still.")
             return
         }
         Prefs.get(this).edit().putString(Prefs.EYE_COEF, (cx + cy).joinToString(",")).apply()
-        stopEyes("Eyes calibrated ✓  Choose Settings → Cursor follows → Eyes to use them.")
+        stopEyes("Eyes calibrated ✓  Saved for good — works near or far. Settings → Cursor follows → Eyes.")
     }
 
     private fun capture(x: Float, y: Float) {

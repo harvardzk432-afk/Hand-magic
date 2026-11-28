@@ -9,9 +9,22 @@ class Hand(val pts: FloatArray, val isRight: Boolean, val z: FloatArray? = null)
 
 class HandFrame(val hands: List<Hand>, val aspect: Float, val face: FaceData? = null)
 
-/** Eyes: gx/gy = where the irises sit inside the eyes (0..1), hx/hy = nose position, blinks 0..1. */
-class FaceData(val gx: Float, val gy: Float, val hx: Float, val hy: Float, val blinkL: Float, val blinkR: Float) {
-    fun features() = floatArrayOf(1f, gx, gy, hx, hy)
+/**
+ * Eyes + head in 3D.
+ *  gx/gy   = where the irises sit inside the eyes (0..1)
+ *  hx/hy   = nose position in the image (fallback head pointer)
+ *  tx/ty   = head position sideways/up (cm, from the camera)
+ *  dist    = head distance from the camera (cm)
+ *  yaw/pitch = head turn (radians)
+ * Gaze on screen ≈ head position + distance × (head angle + eye angle): the same calibration works near or far.
+ */
+class FaceData(
+    val gx: Float, val gy: Float, val hx: Float, val hy: Float,
+    val blinkL: Float, val blinkR: Float,
+    val tx: Float, val ty: Float, val dist: Float, val yaw: Float, val pitch: Float
+) {
+    fun featuresX() = floatArrayOf(1f, tx, dist * yaw, dist * gx)
+    fun featuresY() = floatArrayOf(1f, ty, dist * pitch, dist * gy)
 }
 
 /** A static hand pose that can be bound to an action. pattern = Thumb Index Middle Ring Pinky (1 up, 0 down, * any). */
