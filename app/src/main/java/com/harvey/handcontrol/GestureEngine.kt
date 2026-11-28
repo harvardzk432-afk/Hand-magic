@@ -40,6 +40,24 @@ class GestureEngine(private val out: Output) {
     var pinchTightness = 7
     /** true = cursor follows the palm (finger moves for pinching don't move it); false = index fingertip. */
     var followHand = true
+    /** Eyes mode: gaze (or head, before calibration) moves the cursor; hands still pinch/gesture. */
+    var eyeMode = false
+    var eyeCoef: FloatArray? = null
+    var blinkTap = true
+
+    private val ex = OneEuro(0.5f, 0.003f)
+    private val ey = OneEuro(0.5f, 0.003f)
+    private var eyeX = 0f
+    private var eyeY = 0f
+    private var eyeValid = false
+    private var faceSeen = 0L
+    private var blinkStart = -1L
+    private var blinkX = 0f
+    private var blinkY = 0f
+    private var winkId: String? = null
+    private var winkStart = 0L
+    private var winkFired = false
+    private var blinking = false
 
     private val pinchOn get() = 0.30f - pinchTightness.coerceIn(1, 10) * 0.02f   // default 0.16 ≈ touching
     private val pinchOff get() = pinchOn + 0.11f                                  // release gap (no flicker)
@@ -102,8 +120,22 @@ class GestureEngine(private val out: Output) {
     }
 
     fun process(frame: HandFrame?, now: Long, w: Int, h: Int) {
-        if (frame == null || frame.hands.isEmpty()) {
+        val face = frame?.face
+        if (frame == null || (frame.hands.isEmpty() && (face == null || !eyeMode))) {
             handleLost(now)
+            return
+        }
+        if (eyeMode && face != null) eyeUpdate(face, now, w, h)
+        if (frame.hands.isEmpty()) {
+            // eyes only: cursor follows gaze, blinks tap, winks run actions
+            if (pinching) {
+                if (dragging) out.touchUp(cursorX, cursorY)
+                pinching = false; dragging = false
+            }
+            lastSeen = now
+            if (eyeValid && !blinking && !paused) { cursorX = eyeX; cursorY = eyeY }
+            show(if (paused) CursorMode.PAUSED else if (blinking) CursorMode.HOLDING else CursorMode.POINT,
+                if (blinking) ((now - blinkStart) / 350f).coerceIn(0f, 1f) else 0f)
             return
         }
         val hands = frame.hands
@@ -120,14 +152,18 @@ class GestureEngine(private val out: Output) {
         lastSeen = now
         val minCut = 3.3f - smoothing.coerceIn(1, 10) * 0.3f
         fx.minCutoff = minCut; fy.minCutoff = minCut
+        ex.minCutoff = minCut * 0.35f; ey.minCutoff = minCut * 0.35f
 
         val ax = f.aimX(followHand)
         val ay = f.aimY(followHand)
         lastRawX = ax; lastRawY = ay
         val nx = mapX(ax)
         val ny = mapY(ay)
-        val tx = fx.filter(nx * w, now)
-        val ty = fy.filter(ny * h, now)
+        var tx = fx.filter(nx * w, now)
+        var ty = fy.filter(ny * h, now)
+        if (eyeMode && eyeValid && now - faceSeen < 300) {
+            if (blinking) { tx = cursorX; ty = cursorY } else { tx = eyeX; ty = eyeY }
+        }
         history.addLast(floatArrayOf(now.toFloat(), tx, ty))
         while (history.size > 2 && now - history.first()[0] > 500) history.removeFirst()
 
@@ -293,6 +329,66 @@ class GestureEngine(private val out: Output) {
             cursorX = tx; cursorY = ty
         }
         show(CursorMode.POINT)
+    }
+
+    private fun eyeUpdate(face: FaceData, now: Long, w: Int, h: Int) {
+        if (now - faceSeen > 400) { ex.reset(); ey.reset() }
+        faceSeen = now
+        val bl = face.blinkL
+        val br = face.blinkR
+        val bothClosed = bl > 0.5f && br > 0.5f
+        val anyClosed = bl > 0.35f || br > 0.35f
+
+        // long blink = tap where you were looking
+        if (bothClosed) {
+            if (blinkStart < 0) { blinkStart = now; blinkX = cursorX; blinkY = cursorY }
+            blinking = true
+        } else if (blinkStart >= 0) {
+            val d = now - blinkStart
+            if (blinkTap && !paused && d in 350L..1500L) {
+                out.tap(blinkX, blinkY)
+                lastTapAt = now; lastTapX = blinkX; lastTapY = blinkY
+            }
+            blinkStart = -1L
+            blinking = false
+        } else {
+            blinking = false
+        }
+
+        // wink = bound action
+        val wink = when {
+            bl > 0.6f && br < 0.3f -> "wink_left"
+            br > 0.6f && bl < 0.3f -> "wink_right"
+            else -> null
+        }
+        if (wink == null) {
+            winkId = null
+        } else {
+            if (wink != winkId) { winkId = wink; winkStart = now; winkFired = false }
+            val t = Poses.byId(wink)
+            if (!winkFired && !paused && t != null && now - winkStart >= t.holdMs) {
+                winkFired = true
+                out.runAction(wink)
+            }
+        }
+
+        // gaze → screen (eyes half closed = unreliable, keep last)
+        if (anyClosed) return
+        val c = eyeCoef
+        val sx: Float
+        val sy: Float
+        if (c != null) {
+            val f = face.features()
+            sx = c[0] * f[0] + c[1] * f[1] + c[2] * f[2] + c[3] * f[3] + c[4] * f[4]
+            sy = c[5] * f[0] + c[6] * f[1] + c[7] * f[2] + c[8] * f[3] + c[9] * f[4]
+        } else {
+            // not calibrated yet: point with your head (nose)
+            sx = (face.hx - 0.38f) / 0.24f
+            sy = (face.hy - 0.36f) / 0.24f
+        }
+        eyeX = ex.filter(sx.coerceIn(0f, 1f) * w, now)
+        eyeY = ey.filter(sy.coerceIn(0f, 1f) * h, now)
+        eyeValid = true
     }
 
     private fun afterScroll(now: Long) {

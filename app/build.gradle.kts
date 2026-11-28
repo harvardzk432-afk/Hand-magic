@@ -13,8 +13,8 @@ android {
         applicationId = "com.harvey.handcontrol"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.2"
+        versionCode = 5
+        versionName = "2.3"
     }
     buildTypes {
         release { isMinifyEnabled = false }
@@ -28,15 +28,19 @@ android {
 }
 
 // Downloads the MediaPipe hand model into assets on first build.
+val models = mapOf(
+    "hand_landmarker.task" to "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task",
+    "face_landmarker.task" to "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task"
+)
 val downloadHandModel by tasks.registering {
-    val out = file("src/main/assets/hand_landmarker.task")
-    outputs.file(out)
+    val dir = file("src/main/assets")
+    outputs.dir(dir)
     doLast {
-        if (!out.exists()) {
-            out.parentFile.mkdirs()
-            val url = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
-            URI(url).toURL().openStream().use { input ->
-                out.outputStream().use { input.copyTo(it) }
+        dir.mkdirs()
+        for ((name, url) in models) {
+            val out = File(dir, name)
+            if (!out.exists()) {
+                URI(url).toURL().openStream().use { input -> out.outputStream().use { input.copyTo(it) } }
             }
         }
     }

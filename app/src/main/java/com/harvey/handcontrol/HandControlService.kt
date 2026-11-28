@@ -132,6 +132,9 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         engine.handPref = p.getString(Prefs.HAND, "auto") ?: "auto"
         engine.zoomEnabled = p.getBoolean(Prefs.ZOOM, true)
         engine.pinchTightness = p.getInt(Prefs.PINCH, 7)
+        engine.eyeMode = Prefs.eyeMode(this)
+        engine.eyeCoef = Prefs.eyeCoef(this)
+        engine.blinkTap = p.getBoolean(Prefs.BLINK_TAP, true)
         val follow = Prefs.followHand(this)
         if (follow != engine.followHand) {
             engine.followHand = follow

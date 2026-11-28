@@ -48,6 +48,10 @@ class CameraService : LifecycleService() {
     }
 
     private var tracker: HandTracker? = null
+    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        tracker?.faceEnabled = Prefs.eyeMode(this)
+        tracker?.batterySaver = Prefs.get(this).getBoolean(Prefs.BATTERY, true)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -70,6 +74,8 @@ class CameraService : LifecycleService() {
         refreshTile(this)
         val t = HandTracker(this, this) { frame -> HandBridge.onFrame?.invoke(frame) }
         t.batterySaver = Prefs.get(this).getBoolean(Prefs.BATTERY, true)
+        t.faceEnabled = Prefs.eyeMode(this)
+        Prefs.get(this).registerOnSharedPreferenceChangeListener(prefListener)
         t.onError = { msg ->
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             stopSelf()
@@ -103,6 +109,7 @@ class CameraService : LifecycleService() {
 
     override fun onDestroy() {
         running = false
+        Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefListener)
         tracker?.stop()
         tracker = null
         HandBridge.onStopped?.invoke()

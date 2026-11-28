@@ -7,7 +7,12 @@ import kotlin.math.hypot
 /** One detected hand: 21 landmarks as x,y pairs (normalized, mirrored like a selfie). */
 class Hand(val pts: FloatArray, val isRight: Boolean, val z: FloatArray? = null)
 
-class HandFrame(val hands: List<Hand>, val aspect: Float)
+class HandFrame(val hands: List<Hand>, val aspect: Float, val face: FaceData? = null)
+
+/** Eyes: gx/gy = where the irises sit inside the eyes (0..1), hx/hy = nose position, blinks 0..1. */
+class FaceData(val gx: Float, val gy: Float, val hx: Float, val hy: Float, val blinkL: Float, val blinkR: Float) {
+    fun features() = floatArrayOf(1f, gx, gy, hx, hy)
+}
 
 /** A static hand pose that can be bound to an action. pattern = Thumb Index Middle Ring Pinky (1 up, 0 down, * any). */
 class PoseTemplate(
@@ -107,7 +112,14 @@ object Poses {
         PoseTemplate("gun", "👉", "Finger gun (thumb + index)", "11000", 1100, "none")
     )
 
-    fun byId(id: String) = templates.firstOrNull { it.id == id }
+    /** Eye gestures (eyes mode). Bindable like hand signs. */
+    val faceTemplates = listOf(
+        PoseTemplate("wink_left", "😉", "Wink (left)", "-----", 450, "back"),
+        PoseTemplate("wink_right", "😜", "Wink (right)", "-----", 450, "none")
+    )
+    val allTemplates get() = templates + faceTemplates
+
+    fun byId(id: String) = allTemplates.firstOrNull { it.id == id }
 
     fun detect(f: HandFeatures): PoseTemplate? =
         templates.firstOrNull { f.matches(it.pattern) && (!it.needThumbUp || f.thumbPointsUp) }

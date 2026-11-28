@@ -120,7 +120,7 @@
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:padding="18dp" android:lineSpacingExtra="7dp" android:textColor="@color/text"
                 android:textSize="15sp"
-                android:text="✋  Move your hand → move the cursor (finger moves don&apos;t)\n🤏  Quick pinch → tap  ·  twice → double tap\n🤏  Pinch and hold → press / drag\n✊ → ☝️  Fist, flick index up → next\n✊ → ✌️  Fist, flick two fingers → previous\n✊ ↔  Fist, move sideways → swipe left / right\n🤏🤏  Pinch with both hands → zoom\n🖐  Hold open palm → pause / resume" />
+                android:text="✋  Move your hand → move the cursor (finger moves don&apos;t)\n🤏  Quick pinch → tap  ·  twice → double tap\n🤏  Pinch and hold → press / drag\n✊ → ☝️  Fist, flick index up → next\n✊ → ✌️  Fist, flick two fingers → previous\n✊ ↔  Fist, move sideways → swipe left / right\n🤏🤏  Pinch with both hands → zoom\n🖐  Hold open palm → pause / resume\n👁  Eyes mode (Settings): look to aim, long blink = tap, wink = action" />
         </com.google.android.material.card.MaterialCardView>
 
         <TextView style="@style/Hand.Body" android:layout_width="match_parent"

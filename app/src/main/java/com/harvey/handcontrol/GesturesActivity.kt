@@ -33,7 +33,7 @@ class GesturesActivity : BaseActivity() {
         txtScope.text = if (scope == Bindings.ALL) "All apps" else Actions.appLabel(this, scope)
         list.removeAllViews()
         val inf = LayoutInflater.from(this)
-        for (t in Poses.templates) {
+        for (t in Poses.allTemplates) {
             val row = inf.inflate(R.layout.item_gesture, list, false)
             row.findViewById<TextView>(R.id.emoji).text = t.emoji
             row.findViewById<TextView>(R.id.title).text = t.title

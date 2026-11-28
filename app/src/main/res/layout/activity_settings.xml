@@ -27,7 +27,12 @@
                         android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Whole hand (easy pinch)" />
                     <com.google.android.material.chip.Chip android:id="@+id/followFinger" style="@style/Hand.Chip"
                         android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Index fingertip" />
+                    <com.google.android.material.chip.Chip android:id="@+id/followEyes" style="@style/Hand.Chip"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Eyes 👁" />
                 </com.google.android.material.chip.ChipGroup>
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swBlink"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Eyes mode: long blink = tap" android:textColor="@color/text" />
                 <TextView android:id="@+id/lblReach" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:textColor="@color/text" android:textSize="15sp" />
                 <com.google.android.material.slider.Slider android:id="@+id/sliderReach"

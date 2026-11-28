@@ -42,7 +42,10 @@
                     android:layout_marginTop="12dp" android:orientation="horizontal">
                     <com.google.android.material.button.MaterialButton android:id="@+id/btnCalib"
                         style="@style/Hand.Button" android:layout_width="0dp" android:layout_height="wrap_content"
-                        android:layout_weight="1" android:text="Calibrate" />
+                        android:layout_weight="1" android:text="Hand" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/btnEyes"
+                        style="@style/Hand.Button" android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp" android:layout_weight="1" android:text="Eyes 👁" />
                     <com.google.android.material.button.MaterialButton android:id="@+id/btnDone"
                         style="@style/Hand.Button.Soft" android:layout_width="0dp" android:layout_height="wrap_content"
                         android:layout_marginStart="10dp" android:layout_weight="1" android:text="Done" />

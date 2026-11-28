@@ -27,6 +27,16 @@ class CalibrateActivity : BaseActivity() {
     private var tracker: HandTracker? = null
     private var restartService = false
 
+    private lateinit var btnEyes: MaterialButton
+    private var eyeStep = -1
+    private var eyeStepStart = 0L
+    private val eyeTargets = listOf(
+        0.5f to 0.5f, 0.12f to 0.12f, 0.5f to 0.12f, 0.88f to 0.12f, 0.88f to 0.5f,
+        0.88f to 0.88f, 0.5f to 0.88f, 0.12f to 0.88f, 0.12f to 0.5f
+    )
+    private val eyeRows = ArrayList<FloatArray>()
+    private val eyeTx = ArrayList<Float>()
+    private val eyeTy = ArrayList<Float>()
     private var step = -1
     private val captured = Array(4) { FloatArray(2) }
     private var stillX = 0f
@@ -51,6 +61,8 @@ class CalibrateActivity : BaseActivity() {
         txtPose.text = "Show your hand"
         findViewById<MaterialButton>(R.id.btnDone).setOnClickListener { finish() }
         btnCalib.setOnClickListener { if (step < 0) startCalibration() else cancelCalibration() }
+        btnEyes = findViewById(R.id.btnEyes)
+        btnEyes.setOnClickListener { if (eyeStep < 0) startEyes() else stopEyes("Eye calibration cancelled.") }
 
         // the background tracker and this screen can't both use the camera
         if (CameraService.running) {
@@ -59,6 +71,7 @@ class CalibrateActivity : BaseActivity() {
         }
         val t = HandTracker(this, this) { frame -> onFrame(frame) }
         t.batterySaver = false
+        t.faceEnabled = true
         t.surfaceProvider = preview.surfaceProvider
         t.onError = { msg -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
         tracker = t
@@ -108,7 +121,19 @@ class CalibrateActivity : BaseActivity() {
 
     private fun onFrame(frame: HandFrame?) {
         skeleton.setFrame(frame)
+        val face = frame?.face
+        if (eyeStep >= 0) { eyeFrame(face); return }
         val hand = frame?.hands?.firstOrNull()
+        if (hand == null && face != null) {
+            txtPose.text = when {
+                face.blinkL > 0.5f && face.blinkR > 0.5f -> "😌 Blink"
+                face.blinkL > 0.6f && face.blinkR < 0.3f -> "😉 Wink (left)"
+                face.blinkR > 0.6f && face.blinkL < 0.3f -> "😜 Wink (right)"
+                else -> "👁 Eyes tracked"
+            }
+            txtFingers.text = "Eyes L " + String.format("%.2f", face.blinkL) + "  R " + String.format("%.2f", face.blinkR) + "  (1 = closed)"
+            return
+        }
         if (hand == null) {
             txtPose.text = "No hand in view"
             txtFingers.text = "Hold your hand 30–50 cm from the front camera"
@@ -137,6 +162,55 @@ class CalibrateActivity : BaseActivity() {
                 target.progress = 0f
             }
         }
+    }
+
+    // ---------- eye calibration: look at 9 dots ----------
+    private fun startEyes() {
+        if (step >= 0) cancelCalibration()
+        eyeRows.clear(); eyeTx.clear(); eyeTy.clear()
+        eyeStep = 0
+        eyeStepStart = SystemClock.uptimeMillis()
+        btnEyes.text = "Cancel"
+        skeleton.visibility = View.INVISIBLE
+        target.setPoint(eyeTargets[0].first, eyeTargets[0].second)
+        txtInstruction.text = "Keep your head still and look at the dot until it fills (1/9)."
+    }
+
+    private fun stopEyes(msg: String) {
+        eyeStep = -1
+        btnEyes.text = "Eyes 👁"
+        skeleton.visibility = View.VISIBLE
+        target.setPoint(-1f, -1f)
+        txtInstruction.text = msg
+    }
+
+    private fun eyeFrame(face: FaceData?) {
+        val now = SystemClock.uptimeMillis()
+        val t = now - eyeStepStart
+        target.progress = ((t - 700) / 1100f).coerceIn(0f, 1f)
+        // skip the first 0.7 s (eyes still moving), then sample for ~1.1 s
+        if (face != null && t > 700 && face.blinkL < 0.35f && face.blinkR < 0.35f) {
+            eyeRows += face.features()
+            eyeTx += eyeTargets[eyeStep].first
+            eyeTy += eyeTargets[eyeStep].second
+        }
+        if (t < 1800) return
+        Haptics.tick(this)
+        eyeStep++
+        eyeStepStart = now
+        if (eyeStep < eyeTargets.size) {
+            target.setPoint(eyeTargets[eyeStep].first, eyeTargets[eyeStep].second)
+            txtInstruction.text = "Look at the dot until it fills (${eyeStep + 1}/9)."
+            return
+        }
+        val cx = if (eyeRows.size >= 30) Fit.solve(eyeRows, eyeTx) else null
+        val cy = if (eyeRows.size >= 30) Fit.solve(eyeRows, eyeTy) else null
+        if (cx == null || cy == null) {
+            stopEyes("Couldn't see your eyes well enough — try better light, face the camera, and keep your head still.")
+            return
+        }
+        Prefs.get(this).edit().putString(Prefs.EYE_COEF, (cx + cy).joinToString(",")).apply()
+        stopEyes("Eyes calibrated ✓  Choose Settings → Cursor follows → Eyes to use them.")
     }
 
     private fun capture(x: Float, y: Float) {
@@ -229,6 +303,9 @@ class SkeletonView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
 class CalibTargetView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     var corner = -1
         set(v) { field = v; invalidate() }
+    private var fx = -1f
+    private var fy = -1f
+    fun setPoint(x: Float, y: Float) { fx = x; fy = y; invalidate() }
     var progress = 0f
         set(v) { field = v; invalidate() }
     private val dp = resources.displayMetrics.density
@@ -240,10 +317,10 @@ class CalibTargetView @JvmOverloads constructor(ctx: Context, attrs: AttributeSe
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (corner < 0) return
+        if (corner < 0 && fx < 0f) return
         val inset = 44 * dp
-        val x = if (corner == 0 || corner == 3) inset else width - inset
-        val y = if (corner == 0 || corner == 1) inset + 60 * dp else height - inset - 160 * dp
+        val x = if (fx >= 0f) fx * width else if (corner == 0 || corner == 3) inset else width - inset
+        val y = if (fx >= 0f) fy * height else if (corner == 0 || corner == 1) inset + 60 * dp else height - inset - 160 * dp
         val pulse = ((SystemClock.uptimeMillis() % 1200) / 1200f)
         fill.color = Color.argb((90 * (1 - pulse)).toInt(), 217, 119, 87)
         canvas.drawCircle(x, y, 22 * dp + 18 * dp * pulse, fill)

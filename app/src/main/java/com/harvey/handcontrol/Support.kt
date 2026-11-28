@@ -28,9 +28,11 @@ import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
+import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 object Prefs {
     const val NAME = "settings"
@@ -43,7 +45,9 @@ object Prefs {
     const val BATTERY = "battery_saver"
     const val LABELS = "labels"
     const val ZOOM = "two_hand_zoom"
-    const val FOLLOW = "cursor_follows"     // hand (palm) or finger (index tip)
+    const val FOLLOW = "cursor_follows"     // hand (palm), finger (index tip) or eyes
+    const val BLINK_TAP = "blink_tap"
+    const val EYE_COEF = "eye_coef"
     const val PINCH = "pinch_tightness"  // 1..10, higher = fingers must touch more firmly
     const val ONBOARDED = "onboarded"
     const val CALIBRATED = "calibrated"
@@ -63,7 +67,14 @@ object Prefs {
         )
     }
 
-    fun followHand(ctx: Context) = get(ctx).getString(FOLLOW, "hand") != "finger"
+    fun followHand(ctx: Context) = get(ctx).getString(FOLLOW, "hand") == "hand"
+    fun eyeMode(ctx: Context) = get(ctx).getString(FOLLOW, "hand") == "eyes"
+
+    fun eyeCoef(ctx: Context): FloatArray? {
+        val s = get(ctx).getString(EYE_COEF, null) ?: return null
+        val v = s.split(',').mapNotNull { it.toFloatOrNull() }
+        return if (v.size == 10) v.toFloatArray() else null
+    }
 
     fun cursorColor(ctx: Context): Int = when (get(ctx).getString(CURSOR_COLOR, "clay")) {
         "ivory" -> 0xFFF5F0E8.toInt()
@@ -116,7 +127,7 @@ object Haptics {
     }
 }
 
-/** Front camera → MediaPipe hand landmarks. Used by the background service and the calibration screen. */
+/** Front camera → MediaPipe hand (+ optional face/iris) landmarks. Used by the background service and the calibration screen. */
 class HandTracker(
     private val ctx: Context,
     private val owner: LifecycleOwner,
@@ -124,22 +135,26 @@ class HandTracker(
 ) {
     var surfaceProvider: Preview.SurfaceProvider? = null
     @Volatile var batterySaver = true
+    /** Also track the face/eyes (loaded the first time it's needed). */
+    @Volatile var faceEnabled = false
     var onError: ((String) -> Unit)? = null
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var landmarker: HandLandmarker? = null
+    @Volatile private var faceLm: FaceLandmarker? = null
+    private var faceTried = false
     @Volatile private var active = false
     private var provider: ProcessCameraProvider? = null
     private var lastTs = 0L
-    @Volatile private var lastHandAt = 0L
+    @Volatile private var lastSeenAt = 0L
     private var frameCount = 0
 
     fun start() {
         active = true
-        lastHandAt = SystemClock.uptimeMillis()
+        lastSeenAt = SystemClock.uptimeMillis()
         executor.execute {
-            val lm = createLandmarker()
+            val lm = createHand()
             landmarker = lm
             main.post {
                 if (!active) return@post
@@ -152,51 +167,50 @@ class HandTracker(
         active = false
         runCatching { provider?.unbindAll() }
         val lm = landmarker
+        val fl = faceLm
         landmarker = null
-        executor.execute { runCatching { lm?.close() } }
+        faceLm = null
+        executor.execute { runCatching { lm?.close() }; runCatching { fl?.close() } }
         executor.shutdown()
     }
 
-    private fun createLandmarker(): HandLandmarker? {
-        for (delegate in listOf(Delegate.GPU, Delegate.CPU)) {
+    private fun base(model: String, d: Delegate) =
+        BaseOptions.builder().setModelAssetPath(model).setDelegate(d).build()
+
+    private fun createHand(): HandLandmarker? {
+        for (d in listOf(Delegate.GPU, Delegate.CPU)) {
             try {
-                val base = BaseOptions.builder()
-                    .setModelAssetPath("hand_landmarker.task")
-                    .setDelegate(delegate)
-                    .build()
                 val opts = HandLandmarker.HandLandmarkerOptions.builder()
-                    .setBaseOptions(base)
+                    .setBaseOptions(base("hand_landmarker.task", d))
                     .setNumHands(2)
                     .setMinHandDetectionConfidence(0.5f)
                     .setMinHandPresenceConfidence(0.5f)
                     .setMinTrackingConfidence(0.5f)
-                    .setRunningMode(RunningMode.LIVE_STREAM)
-                    .setResultListener { result, image ->
-                        val lms = result.landmarks()
-                        val sides = result.handedness()
-                        val hands = ArrayList<Hand>(lms.size)
-                        for (h in lms.indices) {
-                            val l = lms[h]
-                            val arr = FloatArray(42)
-                            val zs = FloatArray(21)
-                            for (i in 0 until 21) {
-                                arr[i * 2] = l[i].x()
-                                arr[i * 2 + 1] = l[i].y()
-                                zs[i] = l[i].z()
-                            }
-                            val right = sides.getOrNull(h)?.firstOrNull()?.categoryName() == "Right"
-                            hands.add(Hand(arr, right, zs))
-                        }
-                        if (hands.isNotEmpty()) lastHandAt = SystemClock.uptimeMillis()
-                        val frame = if (hands.isEmpty()) null
-                        else HandFrame(hands, image.width.toFloat() / image.height.toFloat())
-                        main.post { if (active) onFrame(frame) }
-                    }
-                    .setErrorListener { e -> Log.e("HandControl", "MediaPipe error", e) }
+                    .setRunningMode(RunningMode.VIDEO)
                     .build()
                 return HandLandmarker.createFromOptions(ctx, opts)
             } catch (e: Exception) {
-                Log.w("HandControl", "Landmarker with $delegate failed", e)
+                Log.w("HandControl", "Hand landmarker with $d failed", e)
+            }
+        }
+        return null
+    }
+
+    private fun createFace(): FaceLandmarker? {
+        for (d in listOf(Delegate.GPU, Delegate.CPU)) {
+            try {
+                val opts = FaceLandmarker.FaceLandmarkerOptions.builder()
+                    .setBaseOptions(base("face_landmarker.task", d))
+                    .setNumFaces(1)
+                    .setOutputFaceBlendshapes(true)
+                    .setMinFaceDetectionConfidence(0.5f)
+                    .setMinFacePresenceConfidence(0.5f)
+                    .setMinTrackingConfidence(0.5f)
+                    .setRunningMode(RunningMode.VIDEO)
+                    .build()
+                return FaceLandmarker.createFromOptions(ctx, opts)
+            } catch (e: Exception) {
+                Log.w("HandControl", "Face landmarker with $d failed", e)
             }
         }
         return null
@@ -207,6 +221,68 @@ class HandTracker(
         .setResolutionStrategy(
             ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
         ).build()
+
+    /** Runs on the camera thread: both models, synchronously, then one combined frame to the main thread. */
+    private fun analyze(upright: Bitmap, ts: Long) {
+        val lm = landmarker ?: return
+        val img = BitmapImageBuilder(upright).build()
+        val aspect = upright.width.toFloat() / upright.height.toFloat()
+        val hands = ArrayList<Hand>(2)
+        try {
+            val r = lm.detectForVideo(img, ts)
+            val lms = r.landmarks()
+            val sides = r.handedness()
+            for (h in lms.indices) {
+                val l = lms[h]
+                val arr = FloatArray(42)
+                val zs = FloatArray(21)
+                for (i in 0 until 21) {
+                    arr[i * 2] = l[i].x()
+                    arr[i * 2 + 1] = l[i].y()
+                    zs[i] = l[i].z()
+                }
+                val right = sides.getOrNull(h)?.firstOrNull()?.categoryName() == "Right"
+                hands.add(Hand(arr, right, zs))
+            }
+        } catch (e: Exception) {
+            Log.w("HandControl", "hand detect failed", e)
+        }
+
+        var face: FaceData? = null
+        if (faceEnabled) {
+            if (faceLm == null && !faceTried) { faceTried = true; faceLm = createFace() }
+            val fl = faceLm
+            if (fl != null) {
+                try {
+                    val r = fl.detectForVideo(img, ts)
+                    val pts = r.faceLandmarks().firstOrNull()
+                    if (pts != null && pts.size >= 478) {
+                        var bl = 0f
+                        var br = 0f
+                        r.faceBlendshapes().orElse(null)?.firstOrNull()?.forEach { c ->
+                            when (c.categoryName()) {
+                                "eyeBlinkLeft" -> bl = c.score()
+                                "eyeBlinkRight" -> br = c.score()
+                            }
+                        }
+                        fun x(i: Int) = pts[i].x()
+                        fun y(i: Int) = pts[i].y()
+                        val gx1 = (x(468) - x(33)) / (x(133) - x(33)).let { if (abs(it) < 1e-4f) 1e-4f else it }
+                        val gx2 = (x(473) - x(362)) / (x(263) - x(362)).let { if (abs(it) < 1e-4f) 1e-4f else it }
+                        val gy1 = (y(468) - y(159)) / (y(145) - y(159)).let { if (abs(it) < 1e-4f) 1e-4f else it }
+                        val gy2 = (y(473) - y(386)) / (y(374) - y(386)).let { if (abs(it) < 1e-4f) 1e-4f else it }
+                        face = FaceData((gx1 + gx2) / 2f, (gy1 + gy2) / 2f, x(1), y(1), bl, br)
+                    }
+                } catch (e: Exception) {
+                    Log.w("HandControl", "face detect failed", e)
+                }
+            }
+        }
+
+        if (hands.isNotEmpty() || face != null) lastSeenAt = SystemClock.uptimeMillis()
+        val frame = if (hands.isEmpty() && face == null) null else HandFrame(hands, aspect, face)
+        main.post { if (active) onFrame(frame) }
+    }
 
     private fun bindCamera() {
         val future = ProcessCameraProvider.getInstance(ctx)
@@ -221,11 +297,10 @@ class HandTracker(
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .build()
                 analysis.setAnalyzer(executor) { proxy ->
-                    val lm = landmarker
                     val now = SystemClock.uptimeMillis()
                     frameCount++
-                    // Battery saver: only look at every 3rd frame when no hand has been seen for 5 s
-                    if (lm == null || (batterySaver && now - lastHandAt > 5000 && frameCount % 3 != 0)) {
+                    // Battery saver: only look at every 3rd frame when nothing has been seen for 5 s
+                    if (landmarker == null || (batterySaver && now - lastSeenAt > 5000 && frameCount % 3 != 0)) {
                         proxy.close()
                         return@setAnalyzer
                     }
@@ -237,11 +312,7 @@ class HandTracker(
                     var ts = now
                     if (ts <= lastTs) ts = lastTs + 1
                     lastTs = ts
-                    try {
-                        lm.detectAsync(BitmapImageBuilder(upright).build(), ts)
-                    } catch (e: Exception) {
-                        Log.w("HandControl", "detect failed", e)
-                    }
+                    analyze(upright, ts)
                 }
                 p.unbindAll()
                 val sp = surfaceProvider
@@ -257,5 +328,31 @@ class HandTracker(
                 onError?.invoke("Camera failed to start")
             }
         }, ContextCompat.getMainExecutor(ctx))
+    }
+}
+
+/** Least-squares fit (with a tiny ridge) for the eye → screen mapping. rows = feature vectors, y = targets. */
+object Fit {
+    fun solve(rows: List<FloatArray>, y: List<Float>): FloatArray? {
+        val n = rows.firstOrNull()?.size ?: return null
+        val a = Array(n) { DoubleArray(n + 1) }
+        for ((k, r) in rows.withIndex()) {
+            for (i in 0 until n) {
+                for (j in 0 until n) a[i][j] += r[i].toDouble() * r[j]
+                a[i][n] += r[i].toDouble() * y[k]
+            }
+        }
+        for (i in 1 until n) a[i][i] += 1e-4
+        for (c in 0 until n) {
+            var piv = c
+            for (r in c + 1 until n) if (abs(a[r][c]) > abs(a[piv][c])) piv = r
+            if (abs(a[piv][c]) < 1e-12) return null
+            val t = a[c]; a[c] = a[piv]; a[piv] = t
+            for (r in 0 until n) if (r != c) {
+                val f = a[r][c] / a[c][c]
+                for (k in c..n) a[r][k] -= f * a[c][k]
+            }
+        }
+        return FloatArray(n) { (a[it][n] / a[it][it]).toFloat() }
     }
 }
