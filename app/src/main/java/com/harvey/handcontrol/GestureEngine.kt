@@ -38,6 +38,8 @@ class GestureEngine(private val out: Output) {
     var zoomEnabled = true
     /** 1..10 — higher means thumb and index must really touch. */
     var pinchTightness = 7
+    /** true = cursor follows the palm (finger moves for pinching don't move it); false = index fingertip. */
+    var followHand = true
 
     private val pinchOn get() = 0.30f - pinchTightness.coerceIn(1, 10) * 0.02f   // default 0.16 ≈ touching
     private val pinchOff get() = pinchOn + 0.11f                                  // release gap (no flicker)
@@ -119,9 +121,11 @@ class GestureEngine(private val out: Output) {
         val minCut = 3.3f - smoothing.coerceIn(1, 10) * 0.3f
         fx.minCutoff = minCut; fy.minCutoff = minCut
 
-        lastRawX = f.x(8); lastRawY = f.y(8)
-        val nx = mapX(f.x(8))
-        val ny = mapY(f.y(8))
+        val ax = f.aimX(followHand)
+        val ay = f.aimY(followHand)
+        lastRawX = ax; lastRawY = ay
+        val nx = mapX(ax)
+        val ny = mapY(ay)
         val tx = fx.filter(nx * w, now)
         val ty = fy.filter(ny * h, now)
         history.addLast(floatArrayOf(now.toFloat(), tx, ty))
@@ -306,7 +310,10 @@ class GestureEngine(private val out: Output) {
             "left" -> hands.firstOrNull { !it.isRight }
             else -> null
         }
-        return pref ?: hands.minByOrNull { hypot(it.pts[16] - lastRawX, it.pts[17] - lastRawY) } ?: hands[0]
+        return pref ?: hands.minByOrNull {
+            val i = if (followHand) 18 else 16  // middle knuckle (≈ palm) or index tip
+            hypot(it.pts[i] - lastRawX, it.pts[i + 1] - lastRawY)
+        } ?: hands[0]
     }
 
     private fun pinchGap(a: HandFeatures, b: HandFeatures, aspect: Float): Float {
@@ -318,14 +325,14 @@ class GestureEngine(private val out: Output) {
     private fun mapX(x: Float): Float {
         val c = calib
         if (c != null && c[1] - c[0] > 0.1f) return ((x - c[0]) / (c[1] - c[0])).coerceIn(0f, 1f)
-        val r = reach.coerceIn(0.02f, 0.4f)
+        val r = (reach + if (followHand) 0.06f else 0f).coerceIn(0.02f, 0.44f)
         return ((x - r) / (1f - 2f * r)).coerceIn(0f, 1f)
     }
 
     private fun mapY(y: Float): Float {
         val c = calib
         if (c != null && c[3] - c[2] > 0.1f) return ((y - c[2]) / (c[3] - c[2])).coerceIn(0f, 1f)
-        val r = reach.coerceIn(0.02f, 0.4f)
+        val r = (reach + if (followHand) 0.06f else 0f).coerceIn(0.02f, 0.44f)
         return ((y - r) / (1f - 2f * r)).coerceIn(0f, 1f)
     }
 

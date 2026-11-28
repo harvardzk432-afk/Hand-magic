@@ -67,6 +67,12 @@ class HandFeatures(val pts: FloatArray, private val aspect: Float, private val z
         }
     }
 
+    /** Palm centre (wrist + knuckles): moves with the whole hand, barely moves when only a finger bends. */
+    val palmX: Float get() = (x(0) + x(5) + x(9) + x(13) + x(17)) / 5f
+    val palmY: Float get() = (y(0) + y(5) + y(9) + y(13) + y(17)) / 5f
+    fun aimX(wholeHand: Boolean) = if (wholeHand) palmX else x(8)
+    fun aimY(wholeHand: Boolean) = if (wholeHand) palmY else y(8)
+
     val thumbPointsUp: Boolean get() = y(4) < y(5) - 0.03f
 
     fun matches(pattern: String): Boolean {

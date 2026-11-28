@@ -67,6 +67,9 @@ class SettingsActivity : BaseActivity() {
         bindChips(R.id.chipsHand, mapOf(R.id.handAuto to "auto", R.id.handRight to "right", R.id.handLeft to "left"),
             p.getString(Prefs.HAND, "auto") ?: "auto") { p.edit().putString(Prefs.HAND, it).apply() }
 
+        bindChips(R.id.chipsFollow, mapOf(R.id.followHand to "hand", R.id.followFinger to "finger"),
+            p.getString(Prefs.FOLLOW, "hand") ?: "hand") { p.edit().putString(Prefs.FOLLOW, it).apply() }
+
         bindSwitch(R.id.swZoom, Prefs.ZOOM)
         bindSwitch(R.id.swHaptics, Prefs.HAPTICS)
         bindSwitch(R.id.swLabels, Prefs.LABELS)

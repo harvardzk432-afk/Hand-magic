@@ -132,6 +132,12 @@ class HandControlService : AccessibilityService(), GestureEngine.Output {
         engine.handPref = p.getString(Prefs.HAND, "auto") ?: "auto"
         engine.zoomEnabled = p.getBoolean(Prefs.ZOOM, true)
         engine.pinchTightness = p.getInt(Prefs.PINCH, 7)
+        val follow = Prefs.followHand(this)
+        if (follow != engine.followHand) {
+            engine.followHand = follow
+            // calibration was recorded for the other mode — fall back to sensitivity until recalibrated
+            if (p.getString("cal_mode", "finger") != (if (follow) "hand" else "finger")) engine.calib = null
+        } else if (p.getString("cal_mode", "finger") != (if (follow) "hand" else "finger")) engine.calib = null
         showLabels = p.getBoolean(Prefs.LABELS, true)
         cursorView?.color = Prefs.cursorColor(this)
         val newSize = (76 * resources.displayMetrics.density * Prefs.cursorScale(this)).toInt()

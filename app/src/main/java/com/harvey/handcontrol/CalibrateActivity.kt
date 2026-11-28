@@ -33,6 +33,7 @@ class CalibrateActivity : BaseActivity() {
     private var stillY = 0f
     private var stillStart = 0L
 
+    private val followHand by lazy { Prefs.followHand(this) }
     private val cornerNames = arrayOf("top-left", "top-right", "bottom-right", "bottom-left")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,7 +102,8 @@ class CalibrateActivity : BaseActivity() {
     }
 
     private fun updateInstruction() {
-        txtInstruction.text = "Point your index finger to where the ${cornerNames[step]} corner should be, and hold still. (${step + 1}/4)"
+        val what = if (followHand) "Move your hand (index finger up)" else "Point your index finger"
+        txtInstruction.text = "$what to where the ${cornerNames[step]} corner should be, and hold still. (${step + 1}/4)"
     }
 
     private fun onFrame(frame: HandFrame?) {
@@ -123,8 +125,8 @@ class CalibrateActivity : BaseActivity() {
 
         if (step in 0..3) {
             val now = SystemClock.uptimeMillis()
-            val x = f.x(8)
-            val y = f.y(8)
+            val x = f.aimX(followHand)
+            val y = f.aimY(followHand)
             if (f.states[1] == 1 && hypot(x - stillX, y - stillY) < 0.02f) {
                 val p = (now - stillStart) / 900f
                 target.progress = p.coerceAtMost(1f)
@@ -163,6 +165,7 @@ class CalibrateActivity : BaseActivity() {
         }
         Prefs.get(this).edit()
             .putBoolean(Prefs.CALIBRATED, true)
+            .putString("cal_mode", if (followHand) "hand" else "finger")
             .putFloat(Prefs.CAL_MINX, minX).putFloat(Prefs.CAL_MAXX, maxX)
             .putFloat(Prefs.CAL_MINY, minY).putFloat(Prefs.CAL_MAXY, maxY)
             .apply()

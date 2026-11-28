@@ -43,6 +43,7 @@ object Prefs {
     const val BATTERY = "battery_saver"
     const val LABELS = "labels"
     const val ZOOM = "two_hand_zoom"
+    const val FOLLOW = "cursor_follows"     // hand (palm) or finger (index tip)
     const val PINCH = "pinch_tightness"  // 1..10, higher = fingers must touch more firmly
     const val ONBOARDED = "onboarded"
     const val CALIBRATED = "calibrated"
@@ -61,6 +62,8 @@ object Prefs {
             p.getFloat(CAL_MINY, 0.2f), p.getFloat(CAL_MAXY, 0.8f)
         )
     }
+
+    fun followHand(ctx: Context) = get(ctx).getString(FOLLOW, "hand") != "finger"
 
     fun cursorColor(ctx: Context): Int = when (get(ctx).getString(CURSOR_COLOR, "clay")) {
         "ivory" -> 0xFFF5F0E8.toInt()
